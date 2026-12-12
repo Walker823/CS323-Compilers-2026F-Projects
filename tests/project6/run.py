@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Build Project 6 and run standalone regression and performance tests."""
+import argparse
+import json
+import os
+from pathlib import Path
+import resource
+import statistics
+import subprocess as sp
+import sys
+
+sys.dont_write_bytecode = True
+from generators import arithmetic, random_batches
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+WORK = ROOT / 'target/team-tests'
+JAR = ROOT / 'target/project.jar'
+OPT = os.environ.get('P6_OPT', 'opt-19')
+CLANG = os.environ.get('P6_CLANG', 'clang-19')
+
+
+def build():
+    configured = os.environ.get('ANTLR_JAR')
+    jars = [Path(configured)] if configured else [
+        ROOT / 'libs/antlr-4.13.2-complete.jar', Path('/usr/local/share/antlr/antlr.jar')]
+    antlr = next((p.resolve() for p in jars if p.is_file()), None)
+    if not antlr:
+        sys.exit('Set ANTLR_JAR to an ANTLR4 complete JAR file.')
+    os.chdir(ROOT)
+    sp.run(['make', '-s', 'build', f'ANTLR_JAR={antlr}'], check=True)
+    WORK.mkdir(parents=True, exist_ok=True)
+    return antlr
+
+
+def link(src, exe):
+    sp.run([CLANG, '-O0', '-Wno-override-module', src, 'runtime/runtime.c', '-o', exe],
+           check=True, timeout=30)
+
+
+def compile_spl(antlr, name, source, jar=JAR):
+    spl = WORK / f'{name}.spl'
+    ll = WORK / f'{name}.ll'
+    exe = WORK / name
+    spl.write_text(source)
+    with ll.open('wb') as out:
+        sp.run(['java', '-Xmx128m', '-cp', f'{jar}{os.pathsep}{antlr}', 'Main',
+                '--emit-ir', spl], stdout=out, check=True, timeout=30)
+    sp.run([OPT, '-passes=verify', '-disable-output', ll], check=True, timeout=30)
+    link(ll, exe)
+    return exe
+
+
+def execute(exe, stdin):
+    return sp.check_output([exe], input=stdin, text=True, timeout=15)
+
+
+def verify(exe, stdin, expected):
+    actual = execute(exe, stdin)
+    if actual != expected:
+        (WORK / 'failed.stdin').write_text(stdin)
+        (WORK / 'expected.stdout').write_text(expected)
+        (WORK / 'actual.stdout').write_text(actual)
+        raise SystemExit(f'FAIL {exe.name}. See {WORK} for input, expected and actual output.')
+
+
+def regression(antlr):
+    sample = ROOT / 'examples/sample.spl'
+    verify(compile_spl(antlr, 'sample', sample.read_text()),
+           sample.with_suffix('.stdin').read_text(), sample.with_suffix('.stdout').read_text())
+    print('PASS Project 6 sample', flush=True)
+    for group in ('project5', 'special'):
+        count = 0
+        for idx, case in enumerate(json.loads((HERE / f'{group}.json').read_text())):
+            name = f"{group}-{case.get('name', idx)}"
+            exe = compile_spl(antlr, name, case['source'])
+            for stdin, expected in zip(case['inputs'], case['outputs'], strict=True):
+                verify(exe, stdin, expected)
+                count += 1
+        print(f'PASS {group}: {count} inputs', flush=True)
+
+
+def stress(antlr):
+    source, stdin, expected = arithmetic()
+    verify(compile_spl(antlr, 'arithmetic', source), stdin, expected)
+    print(f'PASS arithmetic: {len(expected.splitlines()) // 2} pairs', flush=True)
+    for batch, source, inputs in random_batches():
+        exe = compile_spl(antlr, f'random-{batch}', source)
+        rows = (HERE / f'expected/{batch}.txt').read_text().splitlines()
+        for stdin, row in zip(inputs, rows, strict=True):
+            verify(exe, stdin, row.replace(' ', '\n') + '\n')
+        print(f'PASS random-{batch}: 70 functions x {len(inputs)} inputs', flush=True)
+
+
+def cpu_time():
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return usage.ru_utime + usage.ru_stime
+
+
+def benchmark(antlr):
+    if hasattr(os, 'sched_getaffinity'):
+        os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
+    jars = {name: Path(os.environ[name]) for name in ('P5_JAR', 'P0_JAR') if os.getenv(name)}
+    jars['current'] = JAR
+    print('Mean CPU time (ms):', 'C', *jars, 'C/current', flush=True)
+    for path in [ROOT / 'examples/sample.spl', *sorted((HERE / 'benchmarks').glob('*.spl'))]:
+        source = path.read_text()
+        stdin = path.with_suffix('.stdin').read_text()
+        c = WORK / f'{path.stem}.c'
+        c.write_text('int read(void); int write(int);\n' + source)
+        programs = {'C': c.with_suffix('.ref')}
+        link(c, programs['C'])
+        for name, jar in jars.items():
+            programs[name] = compile_spl(antlr, f'{path.stem}-{name}', source, jar)
+        expected = execute(programs['C'], stdin)
+        samples = {key: [] for key in programs}
+        for n in range(-1, 10):
+            for key in (reversed(programs) if n % 2 else programs):
+                start = cpu_time()
+                verify(programs[key], stdin, expected)
+                elapsed = cpu_time() - start
+                if n >= 0:
+                    samples[key].append(elapsed * 1000)
+        means = [statistics.mean(times) for times in samples.values()]
+        print(path.stem, *(f'{m:.3f}' for m in means), f'{means[0]/means[-1]:.3f}x', flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    suites = {'regression': regression, 'stress': stress, 'bench': benchmark}
+    parser.add_argument('suite', choices=[*suites, 'all'], nargs='?', default='all')
+    args = parser.parse_args()
+    antlr = build()
+    for name, run in suites.items():
+        if args.suite in (name, 'all'):
+            run(antlr)

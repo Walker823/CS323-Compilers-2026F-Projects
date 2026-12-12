@@ -1,0 +1,67 @@
+"""Deterministic SPL stress tests. Keep the seed and draw order in sync with expected/."""
+import random
+
+
+def arithmetic():
+    rng = random.Random(323)
+    divisors = [2, 3, 4, 5, 7, 8, 9, 10, 17, 31, 32, 33, 97, 100003,
+                65535, 65536, 65537, 2**30, 2**30-1, 2**30+1, 2**31-1]
+    divisors += [rng.randrange(2, 2**31) for _ in range(45)]
+    divisors += [-d for d in divisors] + [-2**31, 1]
+    numbers = [-2**31, 2**31-1, 0, 1, -1]
+    numbers += [x for d in divisors for x in (d-1, d, d+1) if -2**31 <= x < 2**31]
+    numbers += [rng.randint(-2**31, 2**31-1) for _ in range(1024)]
+    body = ''.join(f'write(x/({d}));write(x%({d}));\n' for d in divisors)
+    source = 'int main0(){int n=read();while(n){int x=read();\n' + body + 'n=n-1;}return 0;}'
+    stdin = ' '.join(map(str, [len(numbers), *numbers])) + '\n'
+    output = []
+    for x in numbers:
+        for d in divisors:
+            q = abs(x) // abs(d) * (-1 if x*d < 0 else 1)
+            output.extend((str(q), str(x-q*d)))
+    return source, stdin, '\n'.join(output) + '\n'
+
+
+def random_batches():
+    rng = random.Random(323)
+    pick = rng.choice
+
+    def expr(depth=3):
+        if depth < 1 or rng.random() < .26:
+            return pick(['x', 'y', 'z', 'a', 'b', '1', '0', '0', '-2', '7', '19'])
+        op = pick(['+', '*', '-', '<', '>', '==', '!=', '&&', '||', '&&', '||',
+                   'assign', '!', '%', '/', '^'])
+        if op == 'assign':
+            return f"({pick('xyz')}={expr(depth-1)})"
+        if op == '!':
+            return f'(!{expr(depth-1)})'
+        right = pick([2, 3, 4, 5, 6, 7, 9, 12]) if op in ('%', '/', '^') else expr(depth-1)
+        return f'({expr(depth-1)}{op}{right})'
+
+    def body(depth):
+        code = ''
+        for _ in range(rng.randint(1, 3)):
+            t = rng.random()
+            if depth and t < .26:
+                code += f'if({expr()}){{{body(depth-1)}}}'
+                if rng.random() < .6:
+                    code += f'else{{{body(depth-1)}}}'
+            elif depth and t < .5:
+                i = f'i{depth}'
+                test = pick([f'{i}<4', f'{i}<3&&{expr()}', f'({i}={i}+1)<4', f'{i}<5'])
+                code += f'{{int {i}=0;while({test}){{{body(depth-1)}{i}={i}+1;}}}}'
+            else:
+                code += f"{pick('xyz')}={expr()};"
+        return code
+
+    for batch in range(5):
+        functions = []
+        calls = []
+        for j in range(70):
+            functions.append(f'int f{j}(int a,int b){{int x=a;int y=b;int z=1;'
+                             + body(3) + 'return x+y*37+z*113;}')
+            calls.append(f'write(f{j}(a,b));')
+        source = '\n'.join(functions) + '\nint main0(){int a=read();int b=read();' + ''.join(calls) + 'return 0;}'
+        inputs = [(0, 0), (1, -1), (-2, 30), (2**31-1, -2**31)]
+        inputs += [(rng.randint(-100, 100), rng.randint(-100, 100)) for _ in range(16)]
+        yield batch, source, [f'{a} {b}\n' for a, b in inputs]

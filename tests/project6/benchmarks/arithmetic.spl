@@ -1,0 +1,10 @@
+int main0(){
+ int n=read();int x=read();int y=read();int i=0;int z=0;
+ while(i<n){
+  int t=(x*y+i);
+  z=z+(x*y+i)-t+x;
+  x=x+1;if(x>97){x=1;}
+  i=i+1;
+ }
+ write(z);return 0;
+}

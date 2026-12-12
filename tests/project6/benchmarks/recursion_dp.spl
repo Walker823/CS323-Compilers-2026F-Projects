@@ -1,0 +1,7 @@
+int fib(int n){if(n<2){return n;}return fib(n-1)+fib(n-2);}
+int main0(){
+ int n=read();write(fib(n));int a[1000];int i=0;
+ while(i<1000){a[i]=i;i=i+1;}
+ int r=0;while(r<4000){i=2;while(i<1000){a[i]=(a[i-1]+a[i-2]+a[i])%100003;i=i+1;}r=r+1;}
+ write(a[999]);return 0;
+}

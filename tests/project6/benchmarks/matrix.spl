@@ -1,0 +1,10 @@
+int a[224][224];int b[224][224];int c[224][224];
+int main0(){
+ int n=read();int i=0;int j=0;int k=0;int sum=0;
+ while(i<n){j=0;while(j<n){a[i][j]=(i+j)%7;b[i][j]=(i*3+j)%9;j=j+1;}i=i+1;}
+ i=0;while(i<n){j=0;while(j<n){
+  k=0;int s=0;while(k<n){s=s+a[i][k]*b[k][j];k=k+1;}
+  c[i][j]=s;sum=sum+c[i][j];j=j+1;
+ }i=i+1;}
+ write(sum);return 0;
+}
