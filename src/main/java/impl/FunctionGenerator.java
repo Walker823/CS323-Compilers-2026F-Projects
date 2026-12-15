@@ -179,10 +179,8 @@ final class FunctionGenerator extends SplcBaseVisitor<Operand> {
         Address base = storage(visit(ctx.expression(0)));
         IrType.Array type = (IrType.Array) base.type();
         Value index = value(visit(ctx.expression(1)));
-        Inst address = new Inst(ir.temp(), Op.GEP, type.llvm(), base.ir(), index.ir());
-        if (type.element() instanceof IrType.Array row) address.row = row;
-        current.body.add(address);
-        return new Address(type.element(), address.result);
+        String address = emit(Op.GEP, type.llvm(), base.ir(), index.ir());
+        return new Address(type.element(), address);
     }
 
     @Override

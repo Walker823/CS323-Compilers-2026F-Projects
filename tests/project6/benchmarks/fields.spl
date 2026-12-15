@@ -1,0 +1,22 @@
+struct Pair { int x; int y; };
+struct Pair points[256];
+int main0() {
+    int i = 0;
+    while (i < 256) {
+        points[i].x = i % 5;
+        points[i].y = i % 7;
+        i = i + 1;
+    }
+    int n = read();
+    int s = 0;
+    while (n > 0) {
+        i = 0;
+        while (i < 256) {
+            s = s + points[i].x * points[i].x + points[i].y * points[i].y;
+            i = i + 1;
+        }
+        n = n - 1;
+    }
+    write(s);
+    return 0;
+}

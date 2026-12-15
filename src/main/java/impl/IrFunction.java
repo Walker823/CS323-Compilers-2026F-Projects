@@ -6,7 +6,7 @@ import java.util.function.UnaryOperator;
 /** Function-local IR. Operands are individual LLVM names or integer literals, never expressions. */
 final class IrFunction {
     enum Op {
-        ALLOCA, LOAD, STORE, GEP, OFFSET, CALL, POW,
+        ALLOCA, LOAD, STORE, GEP, CALL, POW,
         ADD, SUB, MUL, SDIV, SREM, SHL, ASHR, LSHR, AND,
         EQ, NE, SLT, SGT, SLE, SGE, ZEXT, SEXT, TRUNC,
         PHI, BR, RET, UNREACHABLE;
@@ -28,7 +28,6 @@ final class IrFunction {
         // BR destinations, or predecessors paired one-to-one with PHI arguments.
         final List<Block> edges = new ArrayList<>();
         IRGenerator.Function callee;
-        IrType.Array row; // Only present when a subscript selects an entire array.
 
         Inst(String result, Op op, String type, String... args) {
             this.result = result;
@@ -57,7 +56,6 @@ final class IrFunction {
                 case LOAD -> "load " + type + ", ptr " + a;
                 case STORE -> "store " + type + " " + a + ", ptr " + b;
                 case GEP -> "getelementptr " + type + ", ptr " + a + ", i32 0, i32 " + b;
-                case OFFSET -> "getelementptr " + type + ", ptr " + a + ", i64 " + b;
                 case CALL, POW -> {
                     StringJoiner params = new StringJoiner(", ");
                     for (int i = 0; i < args.size(); i++) {

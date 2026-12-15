@@ -34,7 +34,7 @@ final class Optimizer {
             };
             // Keep GEP local so -O0 can fold it into the addressing mode instead of
             // spilling a pointer to the stack between blocks.
-            Block local = i.op == Op.GEP || i.op == Op.OFFSET ? block : null;
+            Block local = i.op == Op.GEP ? block : null;
             return commutative && a.compareTo(b) > 0
                     ? new Expression(i.op, i.type, b, a, local) : new Expression(i.op, i.type, a, b, local);
         }

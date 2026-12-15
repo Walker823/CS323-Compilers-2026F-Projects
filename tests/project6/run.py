@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build Project 6 and run standalone regression and performance tests."""
 import argparse
+import csv
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,7 @@ import subprocess as sp
 import sys
 
 sys.dont_write_bytecode = True
-from generators import arithmetic, random_batches
+from generators import arithmetic, memory_benchmarks, random_batches
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -97,32 +98,58 @@ def cpu_time():
     return usage.ru_utime + usage.ru_stime
 
 
+def benchmark_cases():
+    for path in [ROOT / 'examples/sample.spl', *sorted((HERE / 'benchmarks').glob('*.spl'))]:
+        yield path.stem, path.read_text(), path.with_suffix('.stdin').read_text()
+    yield from memory_benchmarks()
+
+
 def benchmark(antlr):
     if hasattr(os, 'sched_getaffinity'):
         os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
-    jars = {name: Path(os.environ[name]) for name in ('P5_JAR', 'P0_JAR') if os.getenv(name)}
+    rounds = int(os.getenv('BENCH_ROUNDS', '10'))
+    if rounds < 1:
+        sys.exit('BENCH_ROUNDS must be positive')
+    versions = ('P5_JAR', 'P0_JAR', 'FIRST_JAR')
+    jars = {name: Path(os.environ[name]) for name in versions if os.getenv(name)}
     jars['current'] = JAR
-    print('Mean CPU time (ms):', 'C', *jars, 'C/current', flush=True)
-    for path in [ROOT / 'examples/sample.spl', *sorted((HERE / 'benchmarks').glob('*.spl'))]:
-        source = path.read_text()
-        stdin = path.with_suffix('.stdin').read_text()
-        c = WORK / f'{path.stem}.c'
-        c.write_text('int read(void); int write(int);\n' + source)
-        programs = {'C': c.with_suffix('.ref')}
-        link(c, programs['C'])
-        for name, jar in jars.items():
-            programs[name] = compile_spl(antlr, f'{path.stem}-{name}', source, jar)
-        expected = execute(programs['C'], stdin)
-        samples = {key: [] for key in programs}
-        for n in range(-1, 10):
-            for key in (reversed(programs) if n % 2 else programs):
-                start = cpu_time()
-                verify(programs[key], stdin, expected)
-                elapsed = cpu_time() - start
-                if n >= 0:
-                    samples[key].append(elapsed * 1000)
-        means = [statistics.mean(times) for times in samples.values()]
-        print(path.stem, *(f'{m:.3f}' for m in means), f'{means[0]/means[-1]:.3f}x', flush=True)
+    header = ['case', 'C_ms', *(f'{key}_ms' for key in jars), 'C/current']
+    if 'FIRST_JAR' in jars:
+        header.extend(['first/current', 'same_IR'])
+    print(*header, flush=True)
+    with (WORK / 'benchmark.csv').open('w', newline='') as output:
+        writer = csv.writer(output)
+        writer.writerow(header)
+        for case, source, stdin in benchmark_cases():
+            c = WORK / f'{case}.c'
+            c.write_text('int read(void); int write(int);\n' + source)
+            programs = {'C': c.with_suffix('.ref')}
+            link(c, programs['C'])
+            for name, jar in jars.items():
+                programs[name] = compile_spl(antlr, f'{case}-{name}', source, jar)
+            expected = execute(programs['C'], stdin)
+            samples = {key: [] for key in programs}
+            keys = list(programs)
+            for exe in programs.values():
+                verify(exe, stdin, expected)
+            for n in range(rounds):
+                # Rotate the starting version too, so a third version never stays in the middle.
+                start = (n // 2) % len(keys)
+                order = keys[start:] + keys[:start]
+                for key in (reversed(order) if n % 2 else order):
+                    t = cpu_time()
+                    verify(programs[key], stdin, expected)
+                    samples[key].append((cpu_time() - t) * 1000)
+            means = {key: statistics.mean(times) for key, times in samples.items()}
+            row = [case, *(f'{x:.3f}' for x in means.values()),
+                   f"{means['C']/means['current']:.3f}"]
+            if 'FIRST_JAR' in jars:
+                before = (WORK / f'{case}-FIRST_JAR.ll').read_bytes()
+                after = (WORK / f'{case}-current.ll').read_bytes()
+                row.extend([f"{means['FIRST_JAR']/means['current']:.3f}", before == after])
+            writer.writerow(row)
+            output.flush()
+            print(*row, flush=True)
 
 
 if __name__ == '__main__':

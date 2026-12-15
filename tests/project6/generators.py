@@ -65,3 +65,69 @@ def random_batches():
         inputs = [(0, 0), (1, -1), (-2, 30), (2**31-1, -2**31)]
         inputs += [(rng.randint(-100, 100), rng.randint(-100, 100)) for _ in range(16)]
         yield batch, source, [f'{a} {b}\n' for a, b in inputs]
+
+
+def memory_benchmarks():
+    """SPL/C common subset, with bounded integer arithmetic for the supplied inputs."""
+    # Hold the number of element visits roughly constant as row strides change.
+    for width in (63, 96, 144, 224, 255):
+        for op, label in (('+', 'add'), ('*', 'mul')):
+            source = f"""int a[256][{width}];
+int b[256][{width}];
+int main0() {{
+    int n = read();
+    int i = 0;
+    int j = 0;
+    int s = 0;
+    while (i < 256) {{
+        j = 0;
+        while (j < {width}) {{
+            a[i][j] = i % 7;
+            b[i][j] = j % 5;
+            j = j + 1;
+        }}
+        i = i + 1;
+    }}
+    while (n > 0) {{
+        i = 0;
+        while (i < 256) {{
+            j = 0;
+            while (j < {width}) {{
+                s = s + a[i][j] {op} b[i][j];
+                j = j + 1;
+            }}
+            i = i + 1;
+        }}
+        n = n - 1;
+    }}
+    write(s);
+    return 0;
+}}
+"""
+            yield f'{label}-{width}', source, f'{16000000 // (256 * width)}\n'
+
+    # Two consumers of each load, with different register pressure.
+    for count in (2, 4, 8, 12):
+        terms = ' + '.join(f'a[i+{j}]' for j in range(count))
+        weighted = ' + '.join(f'a[i+{j}]*{j+2}' for j in range(count))
+        yield f'reuse-{count}', f"""int a[256];
+int main0() {{
+    int i = 0;
+    while (i < 256) {{ a[i] = i % 3; i = i + 1; }}
+    int n = read();
+    int x = 0;
+    int y = 0;
+    while (n > 0) {{
+        i = 0;
+        while (i < 240) {{
+            x = x + {terms};
+            y = y + {weighted};
+            i = i + 1;
+        }}
+        n = n - 1;
+    }}
+    write(x);
+    write(y);
+    return 0;
+}}
+""", '25000\n'

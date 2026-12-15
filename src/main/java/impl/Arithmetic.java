@@ -1,7 +1,6 @@
 package impl;
 
 import impl.IrFunction.*;
-import java.math.BigInteger;
 import java.util.*;
 
 import static impl.IrFunction.Op.*;
@@ -100,7 +99,6 @@ final class Arithmetic {
 
     private final IrFunction ir;
     private final List<Inst> output = new ArrayList<>();
-    private int rowProducts;
 
     private Arithmetic(IrFunction ir) {
         this.ir = ir;
@@ -111,9 +109,7 @@ final class Arithmetic {
         Map<String, String> aliases = new HashMap<>();
         for (Block block : ir.blocks) {
             lowering.output.clear();
-            lowering.rowProducts = 0;
             for (Inst i : block.body) {
-                if (i.row != null && lowering.lowerRow(i)) continue;
                 String value = lowering.reduce(i);
                 if (value == null) lowering.output.add(i);
                 else aliases.put(i.result, value);
@@ -122,32 +118,6 @@ final class Arithmetic {
             block.body.addAll(lowering.output);
         }
         ir.substitute(aliases);
-    }
-
-    // Factor a row width into 2^s * (2^k +/- 1). GEP supplies the 2^s
-    // scaling through its element type. Sign-extend before scaling just as
-    // the original GEP does, so large offsets do not wrap at 32 bits.
-    private boolean lowerRow(Inst i) {
-        if (i.row.element() != IrType.Int.INT || literal(i.args.get(1))) return false;
-        BigInteger length = new BigInteger(i.row.length());
-        // Keep the original GEP if the row size in bytes would overflow a signed i64.
-        if (length.shiftLeft(2).bitLength() >= Long.SIZE || length.bitCount() <= 1) return false;
-        long width = length.longValue();
-        // Balance multiplies and shifts. Expanding every product adds too many
-        // instructions at -O0, especially for isolated array accesses.
-        rowProducts++;
-        if (rowProducts % 2 != 0) return false;
-        long scale = Long.lowestOneBit(width);
-        long odd = width / scale;
-        boolean add = Long.bitCount(odd - 1) == 1;
-        long power = add ? odd - 1 : odd + 1;
-        if (Long.bitCount(power) != 1) return false;
-        String index = emit(SEXT, "i32", i.args.get(1));
-        String shifted = emit(SHL, "i64", index, Integer.toString(Long.numberOfTrailingZeros(power)));
-        String units = emit(add ? ADD : SUB, "i64", shifted, index);
-        String chunk = new IrType.Array(Long.toString(scale), i.row.element()).llvm();
-        output.add(new Inst(i.result, OFFSET, chunk, i.args.get(0), units));
-        return true;
     }
 
     private String emit(Op op, String type, String... args) {

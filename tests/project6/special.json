@@ -454,5 +454,69 @@
     "outputs": [
       "7\n"
     ]
+  },
+  {
+    "name": "dynamic-alias",
+    "source": "int main0(){int a[2];a[0]=5;a[1]=7;int i=read();int j=read();int old=a[i];a[j]=11;write(old+a[i]);return 0;}\n",
+    "inputs": [
+      "0 0\n",
+      "0 1\n",
+      "1 1\n",
+      "1 0\n"
+    ],
+    "outputs": [
+      "16\n",
+      "10\n",
+      "18\n",
+      "14\n"
+    ]
+  },
+  {
+    "name": "branch-reload",
+    "source": "int main0(){int a[1];a[0]=5;int x=a[0];if(read()){a[0]=9;}write(x+a[0]);return 0;}\n",
+    "inputs": [
+      "1\n",
+      "0\n"
+    ],
+    "outputs": [
+      "14\n",
+      "10\n"
+    ]
+  },
+  {
+    "name": "loop-reload",
+    "source": "int main0(){int a[1];a[0]=1;int i=read();while(i>0){a[0]=a[0]+a[0];i=i-1;}write(a[0]);return 0;}\n",
+    "inputs": [
+      "0\n",
+      "3\n"
+    ],
+    "outputs": [
+      "1\n",
+      "8\n"
+    ]
+  },
+  {
+    "name": "subarray-call",
+    "source": "int change(int row[2]){row[0]=17;return row[0];}\nint main0(){int a[2][2];a[0][0]=4;a[1][0]=6;int i=read();int x=a[0][0];change(a[i]);write(x+a[0][0]);return 0;}\n",
+    "inputs": [
+      "0\n",
+      "1\n"
+    ],
+    "outputs": [
+      "21\n",
+      "8\n"
+    ]
+  },
+  {
+    "name": "short-circuit-store",
+    "source": "int main0(){int a[1];a[0]=3;int x=read()&&(a[0]=7);write(x+a[0]);return 0;}\n",
+    "inputs": [
+      "0\n",
+      "1\n"
+    ],
+    "outputs": [
+      "3\n",
+      "8\n"
+    ]
   }
 ]

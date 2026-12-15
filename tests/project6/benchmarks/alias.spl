@@ -1,0 +1,27 @@
+int sum(int a[256], int b[256], int n) {
+    int total = 0;
+    while (n > 0) {
+        int i = 0;
+        while (i < 256) {
+            int x = a[i];
+            b[i] = 31 - x;
+            total = total + x + a[i];
+            i = i + 1;
+        }
+        n = n - 1;
+    }
+    return total;
+}
+int main0() {
+    int a[256];
+    int b[256];
+    int i = 0;
+    while (i < 256) {
+        a[i] = i % 16;
+        i = i + 1;
+    }
+    int n = read();
+    write(sum(a, a, n));
+    write(sum(a, b, n));
+    return 0;
+}

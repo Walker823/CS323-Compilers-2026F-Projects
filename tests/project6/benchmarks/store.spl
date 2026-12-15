@@ -1,0 +1,17 @@
+int a[256];
+int main0() {
+    int n = read();
+    int i = 0;
+    int s = 0;
+    while (n > 0) {
+        i = 0;
+        while (i < 256) {
+            a[i] = i * 3 - n % 9;
+            s = s + a[i] % 31;
+            i = i + 1;
+        }
+        n = n - 1;
+    }
+    write(s);
+    return 0;
+}

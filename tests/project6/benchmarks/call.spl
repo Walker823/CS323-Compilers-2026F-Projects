@@ -1,0 +1,21 @@
+int a[256];
+int update(int i) {
+    a[i] = 17 - a[i];
+    return a[i];
+}
+int main0() {
+    int n = read();
+    int s = 0;
+    while (n > 0) {
+        int i = 0;
+        while (i < 256) {
+            int x = a[i];
+            int y = update(i);
+            s = s + x + y + a[i];
+            i = i + 1;
+        }
+        n = n - 1;
+    }
+    write(s);
+    return 0;
+}
