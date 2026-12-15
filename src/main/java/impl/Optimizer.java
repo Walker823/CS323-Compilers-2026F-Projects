@@ -34,7 +34,7 @@ final class Optimizer {
             };
             // Keep GEP local so -O0 can fold it into the addressing mode instead of
             // spilling a pointer to the stack between blocks.
-            Block local = i.op == Op.GEP ? block : null;
+            Block local = i.op == Op.GEP || i.op == Op.OFFSET ? block : null;
             return commutative && a.compareTo(b) > 0
                     ? new Expression(i.op, i.type, b, a, local) : new Expression(i.op, i.type, a, b, local);
         }
@@ -55,13 +55,31 @@ final class Optimizer {
             }
             Block b = frame.block;
             List<Expression> undo = new ArrayList<>();
+            Map<String, String> memory = new HashMap<>();
             for (Inst i : b.body) {
-                // Addresses are reusable even across calls. Contents of memory are not.
+                i.args.replaceAll(v -> IrFunction.resolve(aliases, v));
+                // Reuse i32 values only inside this block. Any store can alias any
+                // previously seen pointer, including through a different array parameter.
                 switch (i.op) {
-                    case CALL, LOAD, STORE, ALLOCA, POW -> { continue; }
+                    case CALL -> {
+                        memory.clear();
+                        continue;
+                    }
+                    case STORE -> {
+                        memory.clear();
+                        if (i.type.equals("i32")) memory.put(i.args.get(1), i.args.get(0));
+                        continue;
+                    }
+                    case LOAD -> {
+                        if (i.type.equals("i32")) {
+                            String known = memory.putIfAbsent(i.args.get(0), i.result);
+                            if (known != null) aliases.put(i.result, known);
+                        }
+                        continue;
+                    }
+                    case ALLOCA, POW -> { continue; }
                     default -> {}
                 }
-                i.args.replaceAll(v -> IrFunction.resolve(aliases, v));
                 Expression key = Expression.of(i, b);
                 String previous = available.putIfAbsent(key, i.result);
                 if (previous == null) undo.add(key);

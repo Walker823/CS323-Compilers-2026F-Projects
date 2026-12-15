@@ -17,7 +17,7 @@ python3 tests/project6/run.py
 
 | 命令 | 内容 |
 |---|---|
-| `python3 tests/project6/run.py regression` | P6 公开样例、35 组 P5 输入和 44 组专项用例 |
+| `python3 tests/project6/run.py regression` | P6 公开样例、35 组 P5 输入和 50 组专项用例 |
 | `python3 tests/project6/run.py stress` | 191,486 组除法与余数对照、350 个随机函数各 20 组输入 |
 | `python3 tests/project6/run.py bench` | 公开样例、算术、GCD、矩阵乘法、插入排序、递归与动态规划 |
 
