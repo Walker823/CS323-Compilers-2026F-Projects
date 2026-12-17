@@ -1,0 +1,11 @@
+int main0() {
+    int n = read();
+    int x = read();
+    int s = 0;
+    while (n > 0) {
+        s = s + x / 7 + x % 11;
+        n = n - 1;
+    }
+    write(s);
+    return 0;
+}

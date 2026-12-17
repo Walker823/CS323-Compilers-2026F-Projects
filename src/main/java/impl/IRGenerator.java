@@ -19,6 +19,7 @@ public class IRGenerator {
     public String generate(Splc.ProgramContext program) {
         Map<String, IrType.Struct> structs = new HashMap<>();
         Scope globals = new Scope(null);
+        Map<Function, IrFunction.Block> smallLeaves = new HashMap<>();
         globals.define("read", READ);
         globals.define("write", WRITE);
 
@@ -49,7 +50,7 @@ public class IRGenerator {
                 Function function = signature(declaration, name, structs);
                 // The function is visible to its own body as well as later definitions.
                 globals.define(name, function);
-                module.append(new FunctionGenerator(function, globals, structs).generate(declaration.block()))
+                module.append(new FunctionGenerator(function, globals, structs, smallLeaves).generate(declaration.block()))
                         .append('\n');
             }
         }

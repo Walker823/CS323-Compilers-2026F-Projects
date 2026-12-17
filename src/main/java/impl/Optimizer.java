@@ -17,6 +17,7 @@ final class Optimizer {
             if (!changed) break;
         }
         // Lower after propagation so that constants flowing through variables qualify too.
+        ControlFlow.hoistSingleBlockInvariants(ir);
         Arithmetic.lower(ir);
         eliminateCommonExpressions(ir);
         removeDeadCode(ir);

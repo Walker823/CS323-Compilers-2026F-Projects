@@ -12,6 +12,7 @@ import impl.IrFunction.*;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
@@ -21,6 +22,7 @@ import static impl.IrType.Int.INT;
 
 final class FunctionGenerator extends SplcBaseVisitor<Operand> {
     private final Function function;
+    private final Map<Function, Block> smallLeaves;
     private final Map<String, IrType.Struct> structs;
     private final IrFunction ir = new IrFunction();
     private final List<Inst> allocas = new ArrayList<>();
@@ -28,7 +30,9 @@ final class FunctionGenerator extends SplcBaseVisitor<Operand> {
     private Scope scope;
     private int nextLabel;
 
-    FunctionGenerator(Function function, Scope globals, Map<String, IrType.Struct> structs) {
+    FunctionGenerator(Function function, Scope globals, Map<String, IrType.Struct> structs,
+                      Map<Function, Block> smallLeaves) {
+        this.smallLeaves = smallLeaves;
         this.function = function;
         this.structs = structs;
         scope = new Scope(globals);
@@ -55,6 +59,15 @@ final class FunctionGenerator extends SplcBaseVisitor<Operand> {
         if (current.end == null) current.terminate(new Inst(null, Op.UNREACHABLE, null));
         ir.entry.body.addAll(0, allocas);
         Optimizer.run(ir, function);
+        // Keep each copy small and in the instruction set accepted before arithmetic lowering.
+        if (ir.blocks.size() == 1 && ir.entry.end.op == Op.RET && ir.entry.body.size() <= 8
+                && ir.entry.body.stream().allMatch(i -> switch (i.op) {
+                    case GEP, LOAD, STORE, ZEXT -> true;
+                    case ADD, SUB, MUL, SDIV, SREM, EQ, NE, SLT, SLE, SGT, SGE -> i.type.equals("i32");
+                    default -> false;
+                })) {
+            smallLeaves.put(function, ir.entry);
+        }
         String linkage = function.ir().equals("@main0") ? "" : "internal ";
         return "define " + linkage + function.returnType().llvm() + " " + function.ir() + "(" + parameters + ") {\n"
                 + ir.render() + "}\n";
@@ -316,6 +329,19 @@ final class FunctionGenerator extends SplcBaseVisitor<Operand> {
     }
 
     private Value call(Function callee, List<String> arguments) {
+        Block leaf = smallLeaves.get(callee);
+        if (leaf != null) {
+            // Arguments have already been evaluated left to right in the caller.
+            Map<String, String> values = new HashMap<>();
+            for (int n = 0; n < arguments.size(); n++) values.put("%arg" + n, arguments.get(n));
+            for (Inst i : leaf.body) {
+                String[] args = i.args.stream().map(v -> values.getOrDefault(v, v)).toArray(String[]::new);
+                if (i.result == null) current.body.add(new Inst(null, i.op, i.type, args));
+                else values.put(i.result, emit(i.op, i.type, args));
+            }
+            String returned = leaf.end.args.get(0);
+            return new Value(callee.returnType(), values.getOrDefault(returned, returned));
+        }
         Inst call = new Inst(ir.temp(), callee == POW ? Op.POW : Op.CALL, callee.returnType().llvm());
         call.callee = callee;
         call.args.addAll(arguments);

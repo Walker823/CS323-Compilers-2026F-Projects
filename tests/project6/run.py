@@ -65,6 +65,34 @@ def verify(exe, stdin, expected):
         raise SystemExit(f'FAIL {exe.name}. See {WORK} for input, expected and actual output.')
 
 
+def check_optimizations():
+    """Check that the transformations fired, independently of output and timing."""
+    def ir(case):
+        return (WORK / f'special-{case}.ll').read_text()
+
+    limit = ir('inline-limit')
+    if 'call i32 @spl.eight(' in limit or 'call i32 @spl.nine(' not in limit:
+        sys.exit('FAIL inline-limit: expected only the nine-instruction call to remain')
+    if 'call i32 @spl.' in ir('inline-nested'):
+        sys.exit('FAIL inline-nested: expected both levels of calls to be inlined')
+
+    # Each fixture has a single loop. Split at its branches to ignore SSA and label IDs.
+    for case, before, inside in [
+        ('licm-row', ['getelementptr [2 x [3 x i32]]'], ['getelementptr [3 x i32]']),
+        ('licm-memory', ['getelementptr'], ['load i32']),
+        ('licm-skip-div', [], ['sdiv i32', 'srem i32']),
+        ('licm-divrem', ['mul i64'], []),
+    ]:
+        entry, body, _ = ir(case).split('  br ', 2)
+        for op in before:
+            if op not in entry or op in body:
+                sys.exit(f'FAIL {case}: expected {op} before the loop only')
+        for op in inside:
+            if op not in body or op in entry:
+                sys.exit(f'FAIL {case}: expected {op} in the loop only')
+    print('PASS small-function inlining and single-block LICM checks', flush=True)
+
+
 def regression(antlr):
     sample = ROOT / 'examples/sample.spl'
     verify(compile_spl(antlr, 'sample', sample.read_text()),
@@ -79,6 +107,7 @@ def regression(antlr):
                 verify(exe, stdin, expected)
                 count += 1
         print(f'PASS {group}: {count} inputs', flush=True)
+    check_optimizations()
 
 
 def stress(antlr):

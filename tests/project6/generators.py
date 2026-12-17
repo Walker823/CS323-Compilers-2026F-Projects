@@ -70,8 +70,12 @@ def random_batches():
 def memory_benchmarks():
     """SPL/C common subset, with bounded integer arithmetic for the supplied inputs."""
     # Hold the number of element visits roughly constant as row strides change.
-    for width in (63, 96, 144, 224, 255):
+    widths = (63, 96, 144, 224, 255)
+    # Also measure short loops and power-of-two strides with the same addition kernel.
+    for width in (*widths, 2, 4, 8, 16, 32, 64, 128, 256):
         for op, label in (('+', 'add'), ('*', 'mul')):
+            if op == '*' and width not in widths:
+                continue
             source = f"""int a[256][{width}];
 int b[256][{width}];
 int main0() {{

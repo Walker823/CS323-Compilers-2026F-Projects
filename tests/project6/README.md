@@ -17,9 +17,9 @@ python3 tests/project6/run.py
 
 | 命令 | 内容 |
 |---|---|
-| `python3 tests/project6/run.py regression` | P6 公开样例、35 组 P5 输入和 55 个专项程序的 62 组输入 |
+| `python3 tests/project6/run.py regression` | 111 组输入，包括 P6 公开样例、35 组 P5 输入和 63 个专项程序的 75 组输入，另检查内联与 LICM 的 IR |
 | `python3 tests/project6/run.py stress` | 191,486 组除法与余数对照、350 个随机函数各 20 组输入 |
-| `python3 tests/project6/run.py bench` | 24 项性能对照，包含原有 6 项和 18 项内存访问测试 |
+| `python3 tests/project6/run.py bench` | 35 项性能对照，包含原有 6 项综合测试、18 项内存访问测试和 11 项 P2 测试 |
 
 每份 SPL 经当前编译器生成 IR，使用 LLVM 验证后以 Clang `-O0` 链接官方 Runtime。测试失败时脚本以非零状态退出。输出不符时，在 `target/team-tests/` 查看对应的 SPL 和 IR，以及 `failed.stdin`、`expected.stdout` 和 `actual.stdout`。
 
@@ -30,18 +30,30 @@ python3 tests/project6/run.py
 测试源码和预期结果由 Git 管理。运行产物位于 `target/`，可用 `make clean` 清理。注意官方清理命令也会删除仓库根目录的 `submission.zip`。团队测试不会进入 `make handin` 生成的提交包。
 
 
-## 与首次提交对照
+## P2 专项测试
 
-新增的 18 项包含 5 种行宽的二维数组加法和乘法、4 种重复读取规模，以及写后读取、数组参数别名、函数修改全局数组和结构体字段访问。测试输入固定，所有版本的每次输出都必须与 C 参考程序一致。
+运行 `regression` 时，脚本会执行 [special.json](special.json) 中新增的 8 个程序、13 组输入，再检查其中 6 个程序的 IR。即使程序输出正确，也能发现优化意外停用。可在 `target/team-tests/special-<用例名>.ll` 中查看结果。
 
-如果本地 Git 历史包含 `a9e13d7`，可在仓库根目录运行以下命令。它会将首次提交的 ZIP 安装到独立目录构建，无须切换分支。请按实际位置设置 ANTLR JAR 的绝对路径。
+| 用例 | 检查重点 |
+|---|---|
+| `inline-order`、`inline-alias` | 参数按顺序求值，写入和数组别名的效果保留 |
+| `inline-nested`、`inline-limit` | 嵌套调用能展开，8 条指令的函数内联，9 条的保留调用 |
+| `licm-skip-div`、`licm-divrem` | 变量除数的运算留在循环内，零次循环可以安全跳过除零。安全的常数除法和取余在循环前计算 |
+| `licm-memory`、`licm-row` | 地址不变时仍逐轮读取内存，行地址外提后列地址仍在循环内计算 |
+
+新增性能用例包括 [短函数调用](benchmarks/inline.spl)、[常数除法与取余](benchmarks/licm_divrem.spl)、[单数组行地址](benchmarks/licm_row.spl)，以及 2、4、8、16、32、64、128、256 列的二维数组加法。原有 18 项内存测试覆盖 5 种其他行宽的加法和乘法、4 种重复读取规模、写后读取、数组别名、函数修改全局数组和结构体字段访问。
+
+## 与合入 P2 前或首次提交的版本对照
+
+以下命令在独立目录中构建合入 P2 前的编译器，无须切换分支。若要与首次提交比较，把 `baseline` 改为 `a9e13d7`。本地需有相应的 Git 历史，请按实际位置设置 ANTLR JAR 的绝对路径。
 
 ```bash
 export ANTLR_JAR="$PWD/libs/antlr-4.13.2-complete.jar"
 first=$(mktemp -d)
-git archive a9e13d7 | tar -x -C "$first"
+baseline=5894294
+git archive "$baseline" | tar -x -C "$first"
 bash "$first/oj-compile.sh" "$first/submission.zip" "$ANTLR_JAR"
 FIRST_JAR="$first/project.jar" BENCH_ROUNDS=30 python3 tests/project6/run.py bench
 ```
 
-脚本轮换各版本的运行次序，结果写入 `target/team-tests/benchmark.csv`。时间单位为毫秒。`first/current` 大于 1 表示当前版本更快。`same_IR` 为 True 时，两版生成的 LLVM IR 完全相同，耗时差异不应归因于本次优化。基线 JAR 和当前 JAR 必须使用不同路径，因为脚本会重新构建 `target/project.jar`。
+脚本轮换各版本的运行次序，每次输出都必须与 C 参考程序一致。结果写入 `target/team-tests/benchmark.csv`，时间单位为毫秒。`first/current` 是所选基线与当前版本的平均 CPU 时间之比，大于 1 表示当前版本更快。`same_IR` 为 True 时，两版生成的 LLVM IR 完全相同，耗时差异不应归因于本次优化。基线 JAR 和当前 JAR 必须使用不同路径，因为脚本会重新构建 `target/project.jar`。

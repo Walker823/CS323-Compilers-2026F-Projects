@@ -140,6 +140,36 @@ final class ControlFlow {
         return changed;
     }
 
+    // A self-loop with one outside predecessor has a single place to compute invariant values.
+    static void hoistSingleBlockInvariants(IrFunction ir) {
+        Map<Block, Set<Block>> pred = predecessors(ir.blocks);
+        for (Block loop : ir.blocks) {
+            Set<Block> incoming = pred.get(loop);
+            if (incoming.size() != 2 || !incoming.contains(loop)) continue;
+            Block outside = incoming.stream().filter(b -> b != loop).findFirst().orElseThrow();
+            Set<String> local = new HashSet<>();
+            loop.phis.forEach(phi -> local.add(phi.result));
+            for (Iterator<Inst> it = loop.body.iterator(); it.hasNext();) {
+                Inst inst = it.next();
+                // The outside block may skip the loop, so every moved instruction must be safe there.
+                boolean safe = switch (inst.op) {
+                    case GEP -> true;
+                    case SDIV, SREM -> {
+                        String divisor = inst.args.get(1);
+                        yield Arithmetic.literal(divisor) && !divisor.equals("0") && !divisor.equals("-1");
+                    }
+                    default -> false;
+                };
+                if (safe && Collections.disjoint(local, inst.args)) {
+                    outside.body.add(inst);
+                    it.remove();
+                } else if (inst.result != null) {
+                    local.add(inst.result);
+                }
+            }
+        }
+    }
+
     // A shared epilogue avoids duplicating stack teardown on recursive return paths.
     static void shareRecursiveExit(IrFunction ir, IRGenerator.Function function) {
         List<Block> returns = new ArrayList<>();

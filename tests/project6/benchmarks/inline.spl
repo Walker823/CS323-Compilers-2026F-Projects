@@ -1,0 +1,14 @@
+int f(int x) {
+    return x * 3 + 1;
+}
+int main0() {
+    int n = read();
+    int x = read();
+    int s = 0;
+    while (n > 0) {
+        s = s + f(x);
+        n = n - 1;
+    }
+    write(s);
+    return 0;
+}

@@ -1,0 +1,24 @@
+int a[256][64];
+int main0() {
+    int n = read();
+    int i = 0;
+    int s = 0;
+    while (i < 256) {
+        a[i][1] = i % 7;
+        i = i + 1;
+    }
+    while (n > 0) {
+        i = 0;
+        while (i < 256) {
+            int j = 0;
+            while (j < 64) {
+                s = s + a[i][j];
+                j = j + 1;
+            }
+            i = i + 1;
+        }
+        n = n - 1;
+    }
+    write(s);
+    return 0;
+}
