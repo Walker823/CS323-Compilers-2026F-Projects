@@ -104,35 +104,13 @@ final class Arithmetic {
         this.ir = ir;
     }
 
-    // Match a self-loop with i = start; i++; continue if i < bound.
-    // Every backedge value is below INT_MAX, so the next increment cannot wrap.
-    private static String nonnegativeCounter(Block loop) {
-        if (loop.end.edges.size() != 2 || loop.end.edges.get(0) != loop) return null;
-        Map<String, Inst> defs = new HashMap<>();
-        for (Inst i : loop.body) defs.put(i.result, i);
-        Inst test = defs.get(loop.end.args.get(0));
-        if (test == null || test.op != SLT) return null;
-        Inst step = defs.get(test.args.get(0));
-        if (step == null || step.op != ADD || !step.args.get(1).equals("1")) return null;
-        for (Inst phi : loop.phis) {
-            int back = phi.edges.indexOf(loop);
-            if (back < 0 || phi.args.size() != 2 || !phi.result.equals(step.args.get(0))
-                    || !phi.args.get(back).equals(step.result)) continue;
-            String start = phi.args.get(1 - back);
-            if (literal(start) && !start.startsWith("-") && Integer.parseInt(start) < Integer.MAX_VALUE)
-                return phi.result;
-        }
-        return null;
-    }
-
     static void lower(IrFunction ir) {
         Arithmetic lowering = new Arithmetic(ir);
         Map<String, String> aliases = new HashMap<>();
         for (Block block : ir.blocks) {
-            String counter = nonnegativeCounter(block);
             lowering.output.clear();
             for (Inst i : block.body) {
-                String value = lowering.reduce(i, counter);
+                String value = lowering.reduce(i);
                 if (value == null) lowering.output.add(i);
                 else aliases.put(i.result, value);
             }
@@ -152,7 +130,7 @@ final class Arithmetic {
         return emit(op, "i32", a, Integer.toString(b));
     }
 
-    private String reduce(Inst i, String counter) {
+    private String reduce(Inst i) {
         if (i.op != MUL && i.op != SDIV && i.op != SREM && i.op != POW) return null;
         String x = i.args.get(0), y = i.args.get(1);
         if (i.op == MUL && literal(x)) {
@@ -179,7 +157,6 @@ final class Arithmetic {
         int log = 31 - Integer.numberOfLeadingZeros(d);
         String q;
         if (Integer.bitCount(d) == 1) {
-            if (i.op == SREM && x.equals(counter)) return binary(AND, x, d - 1);
             // Bias negative dividends before arithmetic shift to round toward zero.
             String bias = binary(LSHR, binary(ASHR, x, 31), 32 - log);
             String biased = emit(ADD, "i32", x, bias);
