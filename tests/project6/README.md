@@ -17,7 +17,7 @@ python3 tests/project6/run.py
 
 | 命令 | 内容 |
 |---|---|
-| `python3 tests/project6/run.py regression` | 111 组输入，包括 P6 公开样例、35 组 P5 输入和 63 个专项程序的 75 组输入，另检查内联与 LICM 的 IR |
+| `python3 tests/project6/run.py regression` | 119 组输入，包括 P6 公开样例、35 组 P5 输入和 67 个专项程序的 83 组输入，另检查生成的 IR |
 | `python3 tests/project6/run.py stress` | 191,486 组除法与余数对照、350 个随机函数各 20 组输入 |
 | `python3 tests/project6/run.py bench` | 35 项性能对照，包含原有 6 项综合测试、18 项内存访问测试和 11 项 P2 测试 |
 
@@ -32,14 +32,16 @@ python3 tests/project6/run.py
 
 ## P2 专项测试
 
-运行 `regression` 时，脚本会执行 [special.json](special.json) 中新增的 8 个程序、13 组输入，再检查其中 6 个程序的 IR。即使程序输出正确，也能发现优化意外停用。可在 `target/team-tests/special-<用例名>.ll` 中查看结果。
+运行 `regression` 时，脚本会执行 [special.json](special.json) 中的专项程序，再检查其中 9 个程序的 IR。即使程序输出正确，也能发现优化意外停用。可在 `target/team-tests/special-<用例名>.ll` 中查看结果。
 
 | 用例 | 检查重点 |
 |---|---|
 | `inline-order`、`inline-alias` | 参数按顺序求值，写入和数组别名的效果保留 |
 | `inline-nested`、`inline-limit` | 嵌套调用能展开，8 条指令的函数内联，9 条的保留调用 |
 | `licm-skip-div`、`licm-divrem` | 变量除数的运算留在循环内，零次循环可以安全跳过除零。安全的常数除法和取余在循环前计算 |
-| `licm-memory`、`licm-row` | 地址不变时仍逐轮读取内存，行地址外提后列地址仍在循环内计算 |
+| `licm-memory`、`licm-row` | 地址不变时仍逐轮读取内存，行地址及不变的乘法外提后列地址仍在循环内计算 |
+| `counter-rem`、`negative-counter-rem` | 非负计数器取余时使用掩码，负数起始时保留有符号余数语义 |
+| `select-values`、`select-effects` | 两个结果按条件选择，分支内的 `read()` 只在条件成立时执行 |
 
 新增性能用例包括 [短函数调用](benchmarks/inline.spl)、[常数除法与取余](benchmarks/licm_divrem.spl)、[单数组行地址](benchmarks/licm_row.spl)，以及 2、4、8、16、32、64、128、256 列的二维数组加法。原有 18 项内存测试覆盖 5 种其他行宽的加法和乘法、4 种重复读取规模、写后读取、数组别名、函数修改全局数组和结构体字段访问。
 

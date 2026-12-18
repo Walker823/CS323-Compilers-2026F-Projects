@@ -9,7 +9,7 @@ final class IrFunction {
         ALLOCA, LOAD, STORE, GEP, CALL, POW,
         ADD, SUB, MUL, SDIV, SREM, SHL, ASHR, LSHR, AND,
         EQ, NE, SLT, SGT, SLE, SGE, ZEXT, SEXT, TRUNC,
-        PHI, BR, RET, UNREACHABLE;
+        PHI, SELECT, BR, RET, UNREACHABLE;
 
         boolean comparison() {
             return switch (this) {
@@ -66,6 +66,7 @@ final class IrFunction {
                 case ZEXT -> "zext i1 " + a + " to i32";
                 case SEXT -> "sext i32 " + a + " to i64";
                 case TRUNC -> "trunc i64 " + a + " to i32";
+                case SELECT -> "select i1 " + a + ", i32 " + b + ", i32 " + args.get(2);
                 case PHI -> {
                     StringJoiner pairs = new StringJoiner(", ");
                     for (int i = 0; i < args.size(); i++) {

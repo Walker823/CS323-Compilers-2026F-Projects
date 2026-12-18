@@ -22,6 +22,7 @@ final class Optimizer {
         eliminateCommonExpressions(ir);
         removeDeadCode(ir);
         ControlFlow.simplify(ir);
+        ControlFlow.selectValues(ir);
         ControlFlow.shareRecursiveExit(ir, function);
     }
 

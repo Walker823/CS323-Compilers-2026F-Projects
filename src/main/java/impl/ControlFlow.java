@@ -153,7 +153,7 @@ final class ControlFlow {
                 Inst inst = it.next();
                 // The outside block may skip the loop, so every moved instruction must be safe there.
                 boolean safe = switch (inst.op) {
-                    case GEP -> true;
+                    case GEP, ADD, SUB, MUL -> true;
                     case SDIV, SREM -> {
                         String divisor = inst.args.get(1);
                         yield Arithmetic.literal(divisor) && !divisor.equals("0") && !divisor.equals("-1");
@@ -168,6 +168,34 @@ final class ControlFlow {
                 }
             }
         }
+    }
+
+    // After CFG simplification a branch choosing two existing values has one
+    // direct edge to the join and one edge through an empty block.
+    static void selectValues(IrFunction ir) {
+        Map<Block, Set<Block>> pred = predecessors(ir.blocks);
+        boolean changed = false;
+        for (Block b : ir.blocks) {
+            if (b.end.edges.size() != 2) continue;
+            for (int side = 0; side < 2; side++) {
+                Block via = b.end.edges.get(side);
+                Block join = b.end.edges.get(1 - side);
+                if (via == b || join == b || via == join || !via.body.isEmpty() || !via.phis.isEmpty()
+                        || via.end.edges.size() != 1 || via.end.edges.get(0) != join
+                        || pred.get(via).size() != 1 || pred.get(join).size() != 2
+                        || join.phis.isEmpty() || join.phis.stream().anyMatch(p -> !p.type.equals("i32"))) continue;
+                for (Inst phi : join.phis) {
+                    int yes = phi.edges.indexOf(side == 0 ? via : b);
+                    b.body.add(new Inst(phi.result, Op.SELECT, "i32", b.end.args.get(0),
+                            phi.args.get(yes), phi.args.get(1 - yes)));
+                }
+                join.phis.clear();
+                b.end = Inst.jump(join);
+                changed = true;
+                break;
+            }
+        }
+        if (changed) simplify(ir);
     }
 
     // A shared epilogue avoids duplicating stack teardown on recursive return paths.
