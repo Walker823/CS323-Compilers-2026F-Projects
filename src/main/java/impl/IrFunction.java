@@ -7,7 +7,7 @@ import java.util.function.UnaryOperator;
 final class IrFunction {
     enum Op {
         ALLOCA, LOAD, STORE, GEP, CALL, POW,
-        ADD, SUB, MUL, SDIV, SREM, SHL, ASHR, LSHR, AND,
+        ADD, SUB, MUL, SDIV, SREM, ASHR, LSHR, AND,
         EQ, NE, SLT, SGT, SLE, SGE, ZEXT, SEXT, TRUNC,
         PHI, BR, RET, UNREACHABLE;
 

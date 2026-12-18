@@ -538,10 +538,16 @@
     "outputs": ["17\n-19\n"]
   },
   {
+    "name": "inline-multiply",
+    "source": "int scale(int x){return x*8;}\nint main0(){int x=read();int y=read();write(scale(x));write(x*(-1));write((-1)*y);return 0;}\n",
+    "inputs": ["3 -7\n", "-2147483648 0\n"],
+    "outputs": ["24\n-3\n7\n", "0\n-2147483648\n0\n"]
+  },
+  {
     "name": "inline-limit",
-    "source": "int eight(int x){return x+1+2+3+4+5+6+7+8;}\nint nine(int x){return x+1+2+3+4+5+6+7+8+9;}\nint main0(){int x=read();write(eight(x));write(nine(x));return 0;}\n",
+    "source": "int eight(int x){return x+x+x+x+x+x+x+x+x;}\nint nine(int x){return x+x+x+x+x+x+x+x+x+x;}\nint main0(){int x=read();write(eight(x));write(nine(x));return 0;}\n",
     "inputs": ["5\n"],
-    "outputs": ["41\n50\n"]
+    "outputs": ["45\n50\n"]
   },
   {
     "name": "licm-skip-div",
@@ -566,5 +572,509 @@
     "source": "int a[2][3];\nint main0(){int i=read();int j=0;while(j<3){a[i][j]=i*10+j;j=j+1;}write(a[i][0]);write(a[i][1]);write(a[i][2]);return 0;}\n",
     "inputs": ["0\n", "1\n"],
     "outputs": ["0\n1\n2\n", "10\n11\n12\n"]
+  },
+  {
+    "name": "licm-row-dynamic",
+    "source": "int a[2][3]; int main0(){int i=read();int j=read();while(j<3){a[i][j]=i*10+j;j=j+1;}write(a[i][2]);return 0;}\n",
+    "inputs": ["0 0\n", "1 1\n", "1 3\n"],
+    "outputs": ["2\n", "12\n", "0\n"]
+  },
+  {
+    "name": "unroll-swap",
+    "source": "int main0(){int a=read();int b=read();int i=2;int x=0;while(i<7){int tmp=a;a=b;b=tmp;x=x+a;i=i+1;}write(a);write(b);write(x);write(i);return 0;}\n",
+    "inputs": ["3 4\n", "0 -1\n"],
+    "outputs": ["4\n3\n18\n7\n", "-1\n0\n-3\n7\n"]
+  },
+  {
+    "name": "unroll-fixed",
+    "source": "int main0(){int a=read();int b=read();int x=0;int i=-3;while(i<13){int tmp=a;a=b;b=tmp;x=x+i+a;i=i+1;}write(a);write(b);write(x);write(i);return 0;}\n",
+    "inputs": ["3 4\n"],
+    "outputs": ["3\n4\n128\n13\n"]
+  },
+  {
+    "name": "unroll-tail",
+    "source": "int a[32];int main0(){int n=read();int i=0;while(i<32){a[i]=i+1;i=i+1;}i=1;int s=0;while(i<n){s=s+a[i];i=i+1;}write(s);write(i);return 0;}\n",
+    "inputs": ["-2147483648\n", "0\n", "1\n", "2\n", "4\n", "5\n", "6\n", "7\n", "8\n", "9\n", "10\n", "17\n", "31\n"],
+    "outputs": ["0\n1\n", "0\n1\n", "0\n1\n", "2\n2\n", "9\n4\n", "14\n5\n", "20\n6\n", "27\n7\n", "35\n8\n", "44\n9\n", "54\n10\n", "152\n17\n", "495\n31\n"]
+  },
+  {
+    "name": "unroll-max",
+    "source": "int a[16];int main0(){int i=2147483638;int n=read();int s=0;while(i<n){s=s+a[0]+1;i=i+1;}write(s);return 0;}\n",
+    "inputs": ["2147483647\n", "2147483643\n", "-2147483648\n"],
+    "outputs": ["9\n", "5\n", "0\n"]
+  },
+  {
+    "name": "unroll-recurrence",
+    "source": "int main0(){int a[17];a[0]=read();int i=1;while(i<17){a[i]=a[i-1]+i;i=i+1;}write(a[16]);return 0;}\n",
+    "inputs": ["2\n"],
+    "outputs": ["138\n"]
+  },
+  {
+    "name": "unroll-changing-bound",
+    "source": "int main0(){int n=read();int i=0;int a[16];while(i<n){a[i]=i;i=i+1;n=n-1;}write(a[i-1]);return 0;}\n",
+    "inputs": ["13\n", "16\n"],
+    "outputs": ["6\n", "7\n"]
+  },
+  {
+    "name": "write-only",
+    "source": "int a[8];int main0(){int b[5];int n=read();a[3]=read();b[2]=n+2;write(b[2]);write(read());return 0;}\n",
+    "inputs": ["3 6 9\n"],
+    "outputs": ["5\n9\n"]
+  },
+  {
+    "name": "write-observed",
+    "source": "int a[4];int get(int i){if(i<0){return 0;}return a[i];} int main0(){a[1]=read();write(get(1));return 0;}\n",
+    "inputs": ["25\n"],
+    "outputs": ["25\n"]
+  },
+  {
+    "name": "write-escape",
+    "source": "int at(int a[2],int i){if(i==1){return a[1];}return a[0];} int main0(){int a[2][2];a[0][1]=read();write(at(a[0],1));return 0;}\n",
+    "inputs": ["15\n"],
+    "outputs": ["15\n"]
+  },
+  {
+    "name": "write-barrier",
+    "source": "int f(int a[2],int b[2]){a[0]=8;int x=b[0];a[0]=11;return x;}int main0(){int a[2];int b[2];b[0]=4;write(f(a,a));write(f(a,b));return 0;}\n",
+    "inputs": ["\n"],
+    "outputs": ["8\n4\n"]
+  },
+  {
+    "name": "write-local",
+    "source": "int a[4];int main0(){int i=read();int x=a[i];a[i]=x;a[1]=read();a[1]=read();write(a[i]);return 0;}\n",
+    "inputs": ["1 2 3\n", "0 1 2\n"],
+    "outputs": ["3\n", "0\n"]
+  },
+  {
+    "name": "const-chain",
+    "source": "int main0(){int x=read();write((x+2147483647)+1);write((x-5)+2);write((x*3)*7);return 0;}\n",
+    "inputs": ["1\n"],
+    "outputs": ["-2147483647\n-2\n21\n"]
+  },
+  {
+    "name": "compare-canonical",
+    "source": "int main0(){int x=read();int y=read();int f=x<y;write((f!=0)+(y>x));write((y>=x)+(x<=y));return 0;}\n",
+    "inputs": ["-1 0\n", "1 0\n", "3 3\n"],
+    "outputs": ["2\n2\n", "0\n0\n", "0\n2\n"]
+  },
+  {
+    "name": "logical-value",
+    "source": "int main0(){int a=read();int b=read();write((a&&read())||(b&&read()));write(read());return 0;}\n",
+    "inputs": ["0 0 7\n", "1 1 0 3 7\n", "1 1 1 7\n", "0 1 0 7\n"],
+    "outputs": ["0\n7\n", "1\n7\n", "1\n7\n", "0\n7\n"]
+  },
+  {
+    "name": "write-overwrite",
+    "source": "int a[4]; int main0(){int i=read();int v=read();a[1]=v;a[1]=v+1;write(a[i]);return 0;}\n",
+    "inputs": ["1 41\n", "0 6\n"],
+    "outputs": ["42\n", "0\n"]
+  },
+  {
+    "name": "tail-swap",
+    "source": "int f(int n,int a,int b){if(n<=0){return a*10+b;}return f(n-1,b,a);}int main0(){write(f(read(),2,5));return 0;}\n",
+    "inputs": ["0\n", "3\n", "1000\n"],
+    "outputs": ["25\n", "52\n", "25\n"]
+  },
+  {
+    "name": "tail-multi",
+    "source": "int f(int n,int x){if(n<=0){return x;}if(n%2==1){return f(n-1,x+1);}return f(n-2,x+3);}int main0(){write(f(read(),3));return 0;}\n",
+    "inputs": ["0\n", "3\n", "6\n"],
+    "outputs": ["3\n", "7\n", "12\n"]
+  },
+  {
+    "name": "tail-frame",
+    "source": "int f(int n,int a[2]){if(n==0){return a[0];}int b[2];b[0]=a[0]+n;return f(n-1,b);}int main0(){int a[2];a[0]=read();write(f(5,a));return 0;}\n",
+    "inputs": ["8\n"],
+    "outputs": ["23\n"]
+  },
+  {
+    "name": "tail-effect",
+    "source": "int f(int n,int x){if(n==0){return x;}return f(n-1,read()+x);}int main0(){write(f(3,1));write(read());return 0;}\n",
+    "inputs": ["2 3 4 5\n"],
+    "outputs": ["10\n5\n"]
+  },
+  {
+    "name": "scalar-join",
+    "source": "struct P{int x;int y;}; int main0(){struct P p;p.x=read();p.y=3;if(p.x>0){p.y=p.x;}else{p.x=p.y;}write(p.x+p.y);return 0;}\n",
+    "inputs": ["0\n", "17\n"],
+    "outputs": ["6\n", "34\n"]
+  },
+  {
+    "name": "scalar-array",
+    "source": "int main0(){int a[3];a[0]=read();a[2]=3;int n=read();while(n>0){a[2]=a[2]+a[0];n=n-1;}write(a[2]);return 0;}\n",
+    "inputs": ["3 0\n", "5 4\n"],
+    "outputs": ["3\n", "23\n"]
+  },
+  {
+    "name": "scalar-dynamic",
+    "source": "int main0(){int a[2];a[0]=3;a[1]=7;a[read()]=4;write(a[1]);return 0;}\n",
+    "inputs": ["0\n", "1\n"],
+    "outputs": ["7\n", "4\n"]
+  },
+  {
+    "name": "scalar-whole",
+    "source": "struct P{int x;int y;};int main0(){struct P a;struct P b;a.x=read();a.y=4;b=a;a.x=5;write(b.x+b.y);return 0;}\n",
+    "inputs": ["6\n"],
+    "outputs": ["10\n"]
+  },
+  {
+    "name": "reduce-tail",
+    "source": "int a[64];int main0(){int n=read();int i=0;int s=7;while(i<64){a[i]=i;i=i+1;}i=0;while(i<n){s=s+a[i];i=i+1;}write(s);return 0;}\n",
+    "inputs": ["0\n", "4\n", "9\n", "17\n"],
+    "outputs": ["7\n", "13\n", "43\n", "143\n"]
+  },
+  {
+    "name": "factors",
+    "source": "int main0(){int a=read();int b=read();int c=read();write(a*b+c*a);write(c*b-b*a);return 0;}\n",
+    "inputs": ["2 3 4\n", "2147483647 2 3\n"],
+    "outputs": ["14\n6\n", "2147483643\n8\n"]
+  },
+  {
+    "name": "path-eq",
+    "source": "int main0(){int x=read();if(x==4){write(x*x);}else{write(x+1);}write(x);return 0;}\n",
+    "inputs": ["4\n", "7\n"],
+    "outputs": ["16\n4\n", "8\n7\n"]
+  },
+  {
+    "name": "path-loop",
+    "source": "int main0(){int x=read();int s=0;while(x>0){if(x==3){s=s+x;}else{s=s+1;}x=x-1;}write(s);return 0;}\n",
+    "inputs": ["0\n", "6\n"],
+    "outputs": ["0\n", "8\n"]
+  },
+  {
+    "name": "sibling",
+    "source": "struct P{int x;int y;};struct P p;int main0(){int x=read();int y=read();p.x=x;p.y=y;write(p.x+p.y);return 0;}\n",
+    "inputs": ["2 6\n"],
+    "outputs": ["8\n"]
+  },
+  {
+    "name": "sibling-alias",
+    "source": "int f(int a[2],int b[2]){a[0]=3;b[0]=5;return a[0];}int main0(){int a[2];int b[2];write(f(a,b));write(f(a,a));return 0;}\n",
+    "inputs": ["\n"],
+    "outputs": ["3\n5\n"]
+  },
+  {
+    "name": "address-nested",
+    "source": "struct P{int a[3];int x;};struct P m[4][2];int main0(){int i=read();m[i][1].a[2]=read();write(m[read()][1].a[2]);return 0;}\n",
+    "inputs": ["2 19 2\n", "3 4 1\n"],
+    "outputs": ["19\n", "0\n"]
+  },
+  {
+    "name": "readonly",
+    "source": "int debug;int a[4];int main0(){int i=read();if(debug){write(read());}write(a[i]);write(read());return 0;}\n",
+    "inputs": ["3 14\n"],
+    "outputs": ["0\n14\n"]
+  },
+  {
+    "name": "readonly-writer",
+    "source": "int g;int f(){return g;}int main0(){write(f());(g)=read();write(f());return 0;}\n",
+    "inputs": ["9\n"],
+    "outputs": ["0\n9\n"]
+  },
+  {
+    "name": "readonly-escape",
+    "source": "int a[2][3];int f(int b[3]){b[1]=read();return 0;}int main0(){f((a[0]));write(a[0][1]);return 0;}\n",
+    "inputs": ["7\n"],
+    "outputs": ["7\n"]
+  },
+  {
+    "name": "thread-phi",
+    "source": "int main0(){int x=read();int y=read();int t=y;if(x<4){t=0;}if(t==0){write(11);}else{write(12);}write(x);return 0;}\n",
+    "inputs": ["1 3\n", "4 3\n", "6 0\n"],
+    "outputs": ["11\n1\n", "12\n4\n", "11\n6\n"]
+  },
+  {
+    "name": "thread-live",
+    "source": "int main0(){int x=read();int t=9;if(x!=0){t=5;}if(t==5){write(t+1);}else{write(t-1);}write(t);return 0;}\n",
+    "inputs": ["0\n", "5\n"],
+    "outputs": ["8\n9\n", "6\n5\n"]
+  },
+  {
+    "name": "carry-zero",
+    "source": "int a[32];int main0(){int n=read();a[0]=3;int i=1;while(i<n){a[i]=a[i-1]+i;i=i+1;}write(a[i-1]);return 0;}\n",
+    "inputs": ["0\n", "1\n", "2\n", "7\n", "18\n"],
+    "outputs": ["3\n", "3\n", "4\n", "24\n", "156\n"]
+  },
+  {
+    "name": "carry-barrier",
+    "source": "int a[16];int main0(){int i=1;while(i<13){a[i-1]=i;a[i]=a[i-1]+1;i=i+1;}write(a[12]);return 0;}\n",
+    "inputs": ["\n"],
+    "outputs": ["13\n"]
+  },
+  {
+    "name": "branch-inline",
+    "source": "int pick(int x,int y){if(x<0){return y+1;}return x-y;}int main0(){int i=0;while(i<2){write(pick(read(),read()));i=i+1;}write(read());return 0;}\n",
+    "inputs": ["-1 7 6 5 3\n"],
+    "outputs": ["8\n1\n3\n"]
+  },
+  {
+    "name": "branch-memory",
+    "source": "int change(int a[2],int x){if(x<0){a[1]=a[1]+1;return a[1];}a[0]=x;return a[0];}int main0(){int a[2];a[0]=0;a[1]=0;int i=0;while(i<3){write(change(a,read()));i=i+1;}write(a[0]+a[1]);return 0;}\n",
+    "inputs": ["-1 4 -1\n"],
+    "outputs": ["1\n4\n2\n6\n"]
+  },
+  {
+    "name": "path-repeat",
+    "source": "int main0(){int x=read();if(x<3){if(x<3){write(1);}else{write(2);}}else{write(3);}return 0;}\n",
+    "inputs": ["1\n", "3\n"],
+    "outputs": ["1\n", "3\n"]
+  },
+  {
+    "name": "motion-branch",
+    "source": "int a[4];int main0(){int n=read();int x=read();a[1]=2;int i=0;int s=0;while(i<n){if(i%2==0){s=s+a[x];}else{a[1]=a[1]+1;}i=i+1;}write(s);return 0;}\n",
+    "inputs": ["0 1\n", "5 1\n", "7 0\n"],
+    "outputs": ["0\n", "9\n", "0\n"]
+  },
+  {
+    "name": "motion-skip",
+    "source": "int main0(){int n=read();int x=read();int d=read();int s=0;while(n>0){if(n>1){s=s+x/d;}else{s=s+x%7;}n=n-1;}write(s);return 0;}\n",
+    "inputs": ["0 9 0\n", "1 -9 0\n", "3 -9 2\n"],
+    "outputs": ["0\n", "-2\n", "-10\n"]
+  },
+  {
+    "name": "motion-changing",
+    "source": "int main0(){int i=0;int x=read();int s=0;while(i<5){if(i<3){x=x+1;}else{s=s+x%5;}i=i+1;}write(s);return 0;}\n",
+    "inputs": ["4\n", "0\n"],
+    "outputs": ["4\n", "6\n"]
+  },
+  {
+    "name": "gvn-join",
+    "source": "int main0(){int x=read();int y=read();int v=0;if(read()){v=x/y;}else{v=x/y;}write(v+x/y);return 0;}\n",
+    "inputs": ["12 5 0\n", "-15 4 1\n"],
+    "outputs": ["4\n", "-6\n"]
+  },
+  {
+    "name": "gvn-different",
+    "source": "int main0(){int x=read();int y=read();int v=0;if(read()){v=x-y;}else{v=y-x;}write(v+x-y);return 0;}\n",
+    "inputs": ["8 3 1\n", "8 3 0\n"],
+    "outputs": ["10\n", "0\n"]
+  },
+  {
+    "name": "gvn-memory",
+    "source": "int a[3];int main0(){int x=read();a[1]=4;int v=0;if(read()){v=a[x]+1;}else{v=a[x]+1;}a[1]=9;write(v+a[x]+1);return 0;}\n",
+    "inputs": ["1 1\n", "0 0\n"],
+    "outputs": ["15\n", "2\n"]
+  },
+  {
+    "name": "gvn-branch-input",
+    "source": "int main0(){int x=read();int y=read();int t=0;if(read()){x=x+3;t=x*y;}else{t=x*y;}write(t+x*y);return 0;}\n",
+    "inputs": ["2 5 0\n", "2 5 1\n"],
+    "outputs": ["20\n", "50\n"]
+  },
+  {
+    "name": "swap-rect",
+    "source": "int a[13][9];int main0(){int x=read();int i=0;int j=0;while(i<9){j=0;while(j<13){a[j][i]=i*17+j+x;j=j+1;}i=i+1;}write(a[12][8]);write(a[2][7]);write(i);write(j);return 0;}\n",
+    "inputs": ["3\n", "-2\n"],
+    "outputs": ["151\n124\n9\n13\n", "146\n119\n9\n13\n"]
+  },
+  {
+    "name": "swap-sum",
+    "source": "int a[16][8];int main0(){int i=0;int j=0;int s=read();while(i<8){j=0;while(j<16){a[j][i]=a[j][i]+i+j;s=s+a[j][i];j=j+1;}i=i+1;}write(s);write(a[15][7]);return 0;}\n",
+    "inputs": ["3\n", "-8\n"],
+    "outputs": ["1411\n22\n", "1400\n22\n"]
+  },
+  {
+    "name": "swap-dep",
+    "source": "int a[16][16];int main0(){int i=0;int j=0;while(i<16){j=0;while(j<16){a[j][i]=a[i][j]+1;j=j+1;}i=i+1;}write(a[3][1]);write(a[1][3]);return 0;}\n",
+    "inputs": ["\n"],
+    "outputs": ["1\n2\n"]
+  },
+  {
+    "name": "swap-live",
+    "source": "int a[16][8];int main0(){int i=0;int j=0;int x=read();while(i<8){j=0;while(j<16){x=x+1;a[j][i]=x;j=j+1;}i=i+1;}write(a[1][2]);return 0;}\n",
+    "inputs": ["3\n"],
+    "outputs": ["37\n"]
+  },
+  {
+    "name": "swap-arg",
+    "source": "int copy(int a[8][8],int b[8][8]){int i=0;int j=0;while(i<8){j=0;while(j<8){a[j][i]=b[i][j]+1;j=j+1;}i=i+1;}return a[2][1];}int m[8][8];int main0(){write(copy(m,m));return 0;}\n",
+    "inputs": ["\n"],
+    "outputs": ["1\n"]
+  },
+  {
+    "name": "tile-128",
+    "source": "int a[128][16];int b[16][128];int main0(){int i=0;int j=0;int s=read();a[31][5]=4;a[127][15]=9;while(i<16){j=0;while(j<128){b[i][j]=a[j][i]+i+j;s=s+b[i][j];j=j+1;}i=i+1;}write(b[5][31]);write(b[15][127]);write(s);write(i);write(j);return 0;}\n",
+    "inputs": ["7\n"],
+    "outputs": ["40\n151\n145428\n16\n128\n"]
+  },
+  {
+    "name": "tile-129",
+    "source": "int a[129][16];int b[16][129];int main0(){int i=0;int j=0;int s=read();a[31][5]=4;a[128][15]=9;while(i<16){j=0;while(j<129){b[i][j]=a[j][i]+i+j;s=s+b[i][j];j=j+1;}i=i+1;}write(b[5][31]);write(b[15][128]);write(s);write(i);write(j);return 0;}\n",
+    "inputs": ["7\n"],
+    "outputs": ["40\n152\n147596\n16\n129\n"]
+  },
+  {
+    "name": "tile-512",
+    "source": "int a[512][16];int b[16][512];int main0(){int i=0;int j=0;int s=read();a[31][5]=4;a[511][15]=9;while(i<16){j=0;while(j<512){b[i][j]=a[j][i]+i+j;s=s+b[i][j];j=j+1;}i=i+1;}write(b[5][31]);write(b[15][511]);write(s);write(i);write(j);return 0;}\n",
+    "inputs": ["7\n"],
+    "outputs": ["40\n535\n2154516\n16\n512\n"]
+  },
+  {
+    "name": "tile-alias",
+    "source": "int a[256][256];int main0(){int i=0;int j=0;while(i<256){j=0;while(j<256){a[i][j]=a[j][i]+1;j=j+1;}i=i+1;}write(a[255][1]);write(a[1][255]);return 0;}\n",
+    "inputs": ["\n"],
+    "outputs": ["2\n1\n"]
+  },
+  {
+    "name": "fuse-pair",
+    "source": "int a[64];int b[64];int main0(){int i=0;int x=read();while(i<64){a[i]=x+i;i=i+1;}i=0;while(i<64){b[i]=a[i]*2;i=i+1;}write(b[15]);write(a[62]);write(i);return 0;}\n",
+    "inputs": ["5\n", "-2\n"],
+    "outputs": ["40\n67\n64\n", "26\n60\n64\n"]
+  },
+  {
+    "name": "fuse-sum",
+    "source": "int a[32];int main0(){int i=0;int s=read();while(i<32){a[i]=i+2;i=i+1;}i=0;while(i<32){s=s+a[i];i=i+1;}write(s);return 0;}\n",
+    "inputs": ["3\n"],
+    "outputs": ["563\n"]
+  },
+  {
+    "name": "fuse-offset",
+    "source": "int a[33];int b[33];int main0(){int i=0;while(i<32){a[i]=i+2;i=i+1;}i=0;while(i<32){b[i]=a[i+1];i=i+1;}write(b[5]);write(b[31]);return 0;}\n",
+    "inputs": ["\n"],
+    "outputs": ["8\n0\n"]
+  },
+  {
+    "name": "fuse-effect",
+    "source": "int a[4];int main0(){int i=0;while(i<4){a[i]=read();i=i+1;}i=0;while(i<4){write(read()+a[i]);i=i+1;}return 0;}\n",
+    "inputs": ["1 2 3 4 5 6 7 8\n"],
+    "outputs": ["6\n8\n10\n12\n"]
+  },
+  {
+    "name": "fuse-size",
+    "source": "int a[20];int b[20];int main0(){int i=0;while(i<16){a[i]=i+1;i=i+1;}i=0;while(i<20){b[i]=a[i]+1;i=i+1;}write(b[15]);write(b[17]);return 0;}\n",
+    "inputs": ["\n"],
+    "outputs": ["17\n1\n"]
+  },
+  {
+    "name": "split-safe",
+    "source": "int a[64];int b[64];int c[64];int d[64];int main0(){int i=0;int x=read();while(i<64){a[i]=a[i]+x;b[i]=b[i]+i;c[i]=c[i]+x*i;d[i]=d[i]+1;i=i+1;}write(a[0]);write(b[34]);write(c[7]);write(d[1]);write(i);return 0;}\n",
+    "inputs": ["4\n"],
+    "outputs": ["4\n34\n28\n1\n64\n"]
+  },
+  {
+    "name": "split-dep",
+    "source": "int a[8192];int b[8192];int c[8192];int d[8192];int main0(){int i=0;while(i<8192){a[i]=i+3;b[i]=i;c[i]=a[i]+b[i];d[i]=a[i]+1;i=i+1;}write(c[3]);write(d[5]);return 0;}\n",
+    "inputs": ["\n"],
+    "outputs": ["9\n9\n"]
+  },
+  {
+    "name": "split-shift",
+    "source": "int a[8193];int b[8192];int c[8192];int d[8192];int main0(){int i=0;while(i<8192){a[i+1]=i+1;b[i]=a[i];c[i]=i;d[i]=i*3;i=i+1;}write(b[2]);write(b[63]);return 0;}\n",
+    "inputs": ["\n"],
+    "outputs": ["2\n63\n"]
+  },
+  {
+    "name": "tile-wide",
+    "source": "int a[512][128];int b[128][512];int main0(){int i=0;int j=0;int s=read();a[31][5]=4;a[511][127]=9;while(i<128){j=0;while(j<512){b[i][j]=a[j][i]+i+j;s=s+b[i][j];j=j+1;}i=i+1;}write(b[5][31]);write(b[127][511]);write(s);write(i);write(j);return 0;}\n",
+    "inputs": ["7\n"],
+    "outputs": ["40\n647\n20906004\n128\n512\n"]
+  },
+  {
+    "name": "split-large",
+    "source": "int a[8192];int b[8192];int c[8192];int d[8192];int main0(){int i=0;int x=read();while(i<8192){a[i]=a[i]+x;b[i]=b[i]+i;c[i]=c[i]+x+i;d[i]=d[i]+1;i=i+1;}write(a[0]);write(b[34]);write(c[7]);write(d[8191]);write(i);return 0;}\n",
+    "inputs": ["4\n"],
+    "outputs": ["4\n34\n11\n1\n8192\n"]
+  },
+  {
+    "name": "tile-tail",
+    "source": "int a[513][128];int b[128][513];int main0(){int i=0;int j=0;a[512][4]=7;while(i<128){j=0;while(j<513){b[i][j]=a[j][i]+i+j;j=j+1;}i=i+1;}write(b[4][512]);write(i);write(j);return 0;}\n",
+    "inputs": ["\n"],
+    "outputs": ["523\n128\n513\n"]
+  },
+  {
+    "name": "iv-equal",
+    "source": "int main0(){int n=read();int i=0;int j=0;int s=0;while(i<n){s=s+i%13+j%13;i=i+1;j=1+j;}write(s);write(i);write(j);return 0;}\n",
+    "inputs": ["0\n", "6\n", "-1\n"],
+    "outputs": ["0\n0\n0\n", "30\n6\n6\n", "0\n0\n0\n"]
+  },
+  {
+    "name": "iv-same-start",
+    "source": "int main0(){int i=read();int j=i;int n=read();int s=0;while(i<n){s=s+i+j;i=i+2;j=j+2;}write(s);write(i);write(j);return 0;}\n",
+    "inputs": ["-2 5\n", "6 4\n"],
+    "outputs": ["8\n6\n6\n", "0\n6\n6\n"]
+  },
+  {
+    "name": "iv-triple",
+    "source": "int main0(){int i=0;int j=0;int k=9;int n=read();int s=0;while(i<n){s=s+j+k;i=i+1;j=j+1;k=k-1;}write(s);write(i);write(j);write(k);return 0;}\n",
+    "inputs": ["5\n", "0\n"],
+    "outputs": ["45\n5\n5\n4\n", "0\n0\n0\n9\n"]
+  },
+  {
+    "name": "iv-dynamic",
+    "source": "int main0(){int n=read();int j=read();int i=0;int s=0;while(i<n){s=s+j;j=j+3;i=i+1;}write(s);write(i);write(j);return 0;}\n",
+    "inputs": ["0 4\n", "-7 2\n", "1 5\n", "5 -3\n"],
+    "outputs": ["0\n0\n4\n", "0\n0\n2\n", "5\n1\n8\n", "15\n5\n12\n"]
+  },
+  {
+    "name": "iv-descending",
+    "source": "int main0(){int n=read();int i=-3;int j=8;int s=0;while(i<n){s=s+j;j=j-1;i=i+1;}write(s);write(i);write(j);return 0;}\n",
+    "inputs": ["-5\n", "2\n"],
+    "outputs": ["0\n-3\n8\n", "30\n2\n3\n"]
+  },
+  {
+    "name": "iv-wrap",
+    "source": "int main0(){int n=read();int i=0;int j=2147483646;int s=0;while(i<n){s=s+j;j=j+3;i=i+1;}write(s);write(i);write(j);return 0;}\n",
+    "inputs": ["0\n", "2\n", "3\n"],
+    "outputs": ["0\n0\n2147483646\n", "-1\n2\n-2147483644\n", "-2147483645\n3\n-2147483641\n"]
+  },
+  {
+    "name": "iv-period",
+    "source": "int main0(){int i=0;int j=1;int n=read();int s=0;while(i<n){s=s+j;j=j+1073741824;i=i+1;}write(s);write(i);write(j);return 0;}\n",
+    "inputs": ["5\n", "1\n"],
+    "outputs": ["-2147483643\n5\n1073741825\n", "1\n1\n1073741825\n"]
+  },
+  {
+    "name": "iv-changing",
+    "source": "int main0(){int n=read();int i=0;int j=2;int s=0;while(i<n){s=s+j;n=n-1;i=i+1;j=j+3;}write(s);write(i);write(j);write(n);return 0;}\n",
+    "inputs": ["8\n", "5\n"],
+    "outputs": ["26\n4\n14\n4\n", "15\n3\n11\n2\n"]
+  },
+  {
+    "name": "iv-uses-next",
+    "source": "int main0(){int n=read();int i=0;int j=2;int s=0;while(i<n){i=i+1;s=s+j+i;j=j+3;}write(s);write(i);write(j);return 0;}\n",
+    "inputs": ["5\n", "1\n"],
+    "outputs": ["55\n5\n17\n", "3\n1\n5\n"]
+  },
+  {
+    "name": "iv-different",
+    "source": "int main0(){int n=read();int i=0;int j=7;int s=0;while(i<n){s=s+i+j;i=i+1;j=j+1;}write(s);write(i);write(j);return 0;}\n",
+    "inputs": ["4\n", "0\n"],
+    "outputs": ["40\n4\n11\n", "0\n0\n7\n"]
+  },
+  {
+    "name": "iv-split-step",
+    "source": "int main0(){int i=0;int j=3;int s=0;while(i<19){s=s+j;i=i+2;j=j+3;}write(s);write(i);write(j);return 0;}\n",
+    "inputs": ["\n"],
+    "outputs": ["165\n20\n33\n"]
+  },
+  {
+    "name": "iv-constant",
+    "source": "int main0(){int i=0;int j=11;int a[128];while(i<32){a[j]=j;i=i+1;j=j+2;}write(a[11]);write(a[73]);write(i);write(j);return 0;}\n",
+    "inputs": ["\n"],
+    "outputs": ["11\n73\n32\n75\n"]
+  },
+  {
+    "name": "iv-tail",
+    "source": "int main0(){int i=0;int j=11;int a[128];while(i<31){a[j]=j;i=i+1;j=j+2;}write(a[11]);write(a[71]);write(i);write(j);return 0;}\n",
+    "inputs": ["\n"],
+    "outputs": ["11\n71\n31\n73\n"]
+  },
+  {
+    "name": "iv-branch",
+    "source": "int main0(){int n=read();int i=0;int j=0;int s=0;while(i<n){if(i%2==0){j=j+1;}s=s+j;i=i+1;}write(s);write(i);write(j);return 0;}\n",
+    "inputs": ["5\n", "0\n"],
+    "outputs": ["9\n5\n3\n", "0\n0\n0\n"]
+  },
+  {
+    "name": "iv-effect",
+    "source": "int main0(){int n=read();int i=0;int j=3;while(i<n){write(read()+j);j=j-3;i=i+1;}write(i);write(j);return 0;}\n",
+    "inputs": ["0\n", "3 5 6 9\n"],
+    "outputs": ["0\n3\n", "8\n6\n6\n3\n-6\n"]
+  },
+  {
+    "name": "iv-early-use",
+    "source": "int main0(){int n=read();int i=0;int j=9;int k=0;while(i<n){k=i;i=i+1;j=j+2;}write(k);write(i);write(j);return 0;}\n",
+    "inputs": ["4\n", "-1\n"],
+    "outputs": ["3\n4\n17\n", "0\n0\n9\n"]
   }
 ]

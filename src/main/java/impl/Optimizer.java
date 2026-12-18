@@ -8,15 +8,43 @@ final class Optimizer {
         Arithmetic.simplify(ir);
         ControlFlow.simplify(ir);
         new Mem2Reg().run(ir);
+        TailCalls.run(ir, function);
         for (int round = 0; round < 5; round++) {
             boolean changed = new ConstantPropagation().run(ir);
+            changed |= LocalRules.run(ir);
+            changed |= Factors.run(ir);
+            changed |= Conditions.propagate(ir);
+            changed |= Conditions.thread(ir);
             changed |= Arithmetic.simplify(ir);
             changed |= ControlFlow.simplify(ir);
             changed |= eliminateCommonExpressions(ir);
+            changed |= Stores.local(ir);
             changed |= removeDeadCode(ir);
             if (!changed) break;
         }
-        // Lower after propagation so that constants flowing through variables qualify too.
+        if (GlobalValues.run(ir)) {
+            Arithmetic.simplify(ir);
+            ControlFlow.simplify(ir);
+            removeDeadCode(ir);
+        }
+        ParallelLoops.fuse(ir);
+        ParallelLoops.split(ir);
+        Rectangles.run(ir);
+        LoopMotion.run(ir);
+        Carry.run(ir);
+        // Unrolling exposes literal indices and duplicate calculations across copies.
+        if (LoopUnroll.run(ir)) {
+            Arithmetic.simplify(ir);
+            ControlFlow.simplify(ir);
+            eliminateCommonExpressions(ir);
+            removeDeadCode(ir);
+            ControlFlow.simplify(ir);
+        }
+        if (Induction.run(ir)) {
+            eliminateCommonExpressions(ir);
+            removeDeadCode(ir);
+        }
+        // Lower only after propagation and hoisting have exposed invariant divisors.
         ControlFlow.hoistSingleBlockInvariants(ir);
         Arithmetic.lower(ir);
         eliminateCommonExpressions(ir);
@@ -29,6 +57,9 @@ final class Optimizer {
         static Expression of(Inst i, Block block) {
             String a = i.args.get(0);
             String b = i.args.size() > 1 ? i.args.get(1) : null;
+            if (i.op == Op.SGT || i.op == Op.SGE) {
+                return new Expression(i.op == Op.SGT ? Op.SLT : Op.SLE, i.type, b, a, null);
+            }
             boolean commutative = switch (i.op) {
                 case ADD, MUL, EQ, NE, AND -> true;
                 default -> false;
@@ -57,17 +88,19 @@ final class Optimizer {
             Block b = frame.block;
             List<Expression> undo = new ArrayList<>();
             Map<String, String> memory = new HashMap<>();
+            Map<String, Inst> paths = new HashMap<>();
             for (Inst i : b.body) {
                 i.args.replaceAll(v -> IrFunction.resolve(aliases, v));
-                // Reuse i32 values only inside this block. Any store can alias any
-                // previously seen pointer, including through a different array parameter.
+                // Only sibling constant GEP indices prove disjointness. Distinct
+                // array parameters can still refer to the very same storage.
                 switch (i.op) {
                     case CALL -> {
                         memory.clear();
                         continue;
                     }
                     case STORE -> {
-                        memory.clear();
+                        if (i.type.equals("i32")) Stores.invalidate(memory, i.args.get(1), paths);
+                        else memory.clear();
                         if (i.type.equals("i32")) memory.put(i.args.get(1), i.args.get(0));
                         continue;
                     }
@@ -81,6 +114,7 @@ final class Optimizer {
                     case ALLOCA, POW -> { continue; }
                     default -> {}
                 }
+                if (i.op == Op.GEP && Arithmetic.literal(i.args.get(1))) paths.put(i.result, i);
                 Expression key = Expression.of(i, b);
                 String previous = available.putIfAbsent(key, i.result);
                 if (previous == null) undo.add(key);
@@ -92,7 +126,7 @@ final class Optimizer {
         return ir.substitute(aliases);
     }
 
-    private static boolean removeDeadCode(IrFunction ir) {
+    static boolean removeDeadCode(IrFunction ir) {
         Map<String, Inst> defs = new HashMap<>();
         Deque<Inst> work = new ArrayDeque<>();
         Set<Inst> live = new HashSet<>();

@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.StringJoiner;
 
 import static impl.IRGenerator.POW;
@@ -29,6 +30,9 @@ final class FunctionGenerator extends SplcBaseVisitor<Operand> {
     private Block current = ir.entry;
     private Scope scope;
     private int nextLabel;
+    private int loopDepth;
+    // At most four branching calls per caller, each with at most twelve instructions.
+    private int branchSites = 4;
 
     FunctionGenerator(Function function, Scope globals, Map<String, IrType.Struct> structs,
                       Map<Function, Block> smallLeaves) {
@@ -38,7 +42,9 @@ final class FunctionGenerator extends SplcBaseVisitor<Operand> {
         scope = new Scope(globals);
     }
 
-    String generate(Splc.BlockContext block) {
+    record Definition(String header, IrFunction body) {}
+
+    Definition generate(Splc.BlockContext block, Set<String> readOnly) {
         StringJoiner parameters = new StringJoiner(", ");
         for (int i = 0; i < function.parameters().size(); i++) {
             Parameter parameter = function.parameters().get(i);
@@ -58,6 +64,7 @@ final class FunctionGenerator extends SplcBaseVisitor<Operand> {
         emitStatements(block);
         if (current.end == null) current.terminate(new Inst(null, Op.UNREACHABLE, null));
         ir.entry.body.addAll(0, allocas);
+        ReadOnly.fold(ir, readOnly);
         Optimizer.run(ir, function);
         // Keep each copy small and in the instruction set accepted before arithmetic lowering.
         if (ir.blocks.size() == 1 && ir.entry.end.op == Op.RET && ir.entry.body.size() <= 8
@@ -68,9 +75,10 @@ final class FunctionGenerator extends SplcBaseVisitor<Operand> {
                 })) {
             smallLeaves.put(function, ir.entry);
         }
+        if (branchLeaf()) smallLeaves.put(function, ir.entry);
         String linkage = function.ir().equals("@main0") ? "" : "internal ";
-        return "define " + linkage + function.returnType().llvm() + " " + function.ir() + "(" + parameters + ") {\n"
-                + ir.render() + "}\n";
+        String header = "define " + linkage + function.returnType().llvm() + " " + function.ir() + "(" + parameters + ") {\n";
+        return new Definition(header, ir);
     }
 
     private void emitStatements(Splc.BlockContext block) {
@@ -144,6 +152,7 @@ final class FunctionGenerator extends SplcBaseVisitor<Operand> {
 
     @Override
     public Operand visitWhileStatement(Splc.WhileStatementContext ctx) {
+        loopDepth++;
         Block loop = label("while.body");
         Block exit = label("while.end");
         Splc.ExpressionContext test = ctx.expression();
@@ -164,6 +173,7 @@ final class FunctionGenerator extends SplcBaseVisitor<Operand> {
             visit(ctx.block());
             jumpIfOpen(header);
         }
+        loopDepth--;
         startBlock(exit);
         return null;
     }
@@ -330,15 +340,18 @@ final class FunctionGenerator extends SplcBaseVisitor<Operand> {
 
     private Value call(Function callee, List<String> arguments) {
         Block leaf = smallLeaves.get(callee);
+        if (leaf != null && leaf.end.op == Op.BR) {
+            if (loopDepth > 0 && branchSites > 0) {
+                branchSites--;
+                return inlineBranch(leaf, arguments);
+            }
+            leaf = null;
+        }
         if (leaf != null) {
             // Arguments have already been evaluated left to right in the caller.
             Map<String, String> values = new HashMap<>();
             for (int n = 0; n < arguments.size(); n++) values.put("%arg" + n, arguments.get(n));
-            for (Inst i : leaf.body) {
-                String[] args = i.args.stream().map(v -> values.getOrDefault(v, v)).toArray(String[]::new);
-                if (i.result == null) current.body.add(new Inst(null, i.op, i.type, args));
-                else values.put(i.result, emit(i.op, i.type, args));
-            }
+            copyBody(leaf, values);
             String returned = leaf.end.args.get(0);
             return new Value(callee.returnType(), values.getOrDefault(returned, returned));
         }
@@ -347,6 +360,52 @@ final class FunctionGenerator extends SplcBaseVisitor<Operand> {
         call.args.addAll(arguments);
         current.body.add(call);
         return new Value(callee.returnType(), call.result);
+    }
+
+    // Inline only tiny acyclic two-return leaves at syntactically hot call sites.
+    private boolean branchLeaf() {
+        if (ir.blocks.size() != 3 || ir.entry.end.edges.size() != 2 || function.returnType() != INT) return false;
+        if (ir.entry.end.edges.stream().anyMatch(b -> b.end.op != Op.RET)) return false;
+        int cost = 0;
+        for (Block b : ir.blocks) {
+            if (!b.phis.isEmpty()) return false;
+            for (Inst i : b.body) {
+                if (++cost > 12 || i.op == Op.CALL || i.op == Op.POW || i.op == Op.ALLOCA
+                        || "i64".equals(i.type) || i.op == Op.SEXT || i.op == Op.TRUNC) return false;
+            }
+        }
+        return true;
+    }
+
+    private void copyBody(Block from, Map<String, String> names) {
+        for (Inst i : from.body) {
+            String[] args = i.args.stream().map(v -> names.getOrDefault(v, v)).toArray(String[]::new);
+            if (i.result == null) current.body.add(new Inst(null, i.op, i.type, args));
+            else names.put(i.result, emit(i.op, i.type, args));
+        }
+    }
+
+    private Value inlineBranch(Block leaf, List<String> arguments) {
+        Map<String, String> names = new HashMap<>();
+        for (int n = 0; n < arguments.size(); n++) names.put("%arg" + n, arguments.get(n));
+        copyBody(leaf, names);
+        String cond = leaf.end.args.get(0);
+        Inst branch = new Inst(null, Op.BR, null, names.getOrDefault(cond, cond));
+        current.terminate(branch);
+        Block exit = label("inline.end");
+        Inst result = new Inst(ir.temp(), Op.PHI, "i32");
+        for (Block arm : leaf.end.edges) {
+            Block body = label("inline.arm");
+            branch.edges.add(body);
+            startBlock(body);
+            copyBody(arm, names);
+            String v = arm.end.args.get(0);
+            result.incoming(current, names.getOrDefault(v, v));
+            jump(exit);
+        }
+        startBlock(exit);
+        exit.phis.add(result);
+        return new Value(INT, result.result);
     }
 
     private Address allocate(IrType type) {

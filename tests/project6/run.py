@@ -75,10 +75,16 @@ def check_optimizations():
         sys.exit('FAIL inline-limit: expected only the nine-instruction call to remain')
     if 'call i32 @spl.' in ir('inline-nested'):
         sys.exit('FAIL inline-nested: expected both levels of calls to be inlined')
+    multiply = ir('inline-multiply')
+    main = multiply.split('define i32 @main0()', 1)[1]
+    if 'shl i32' in multiply or 'call i32 @spl.scale(' in main or 'mul i32' not in main:
+        sys.exit('FAIL inline-multiply: expected x * 8 to inline as mul')
+    if main.count('sub i32 0,') != 2:
+        sys.exit('FAIL inline-multiply: expected negation for -1 on either side')
 
     # Each fixture has a single loop. Split at its branches to ignore SSA and label IDs.
     for case, before, inside in [
-        ('licm-row', ['getelementptr [2 x [3 x i32]]'], ['getelementptr [3 x i32]']),
+        ('licm-row-dynamic', ['getelementptr [2 x [3 x i32]]'], ['getelementptr [3 x i32]']),
         ('licm-memory', ['getelementptr'], ['load i32']),
         ('licm-skip-div', [], ['sdiv i32', 'srem i32']),
         ('licm-divrem', ['mul i64'], []),
@@ -90,7 +96,71 @@ def check_optimizations():
         for op in inside:
             if op not in body or op in entry:
                 sys.exit(f'FAIL {case}: expected {op} in the loop only')
-    print('PASS small-function inlining and single-block LICM checks', flush=True)
+    # A fixed row now unrolls completely. Keep the LICM assertion on a dynamic start.
+    for name in ('unroll-swap', 'licm-row'):
+        if 'br ' in ir(name):
+            sys.exit(f'FAIL {name}: expected full unrolling')
+    if '.group:' not in ir('unroll-tail') or 'phi i32' not in ir('unroll-tail'):
+        sys.exit('FAIL unroll-tail: expected grouped iterations and a scalar suffix')
+    if ir('unroll-recurrence').count('store i32') != 5:
+        sys.exit('FAIL unroll-recurrence: expected the initial store and four updates')
+    if 'store ' in ir('write-only') or ir('write-only').count('call i32 @read') != 3:
+        sys.exit('FAIL write-only: writes must disappear without dropping input')
+    if ir('write-local').count('store i32') != 2:
+        sys.exit('FAIL write-local: eliminate the self-store but respect intervening calls')
+    if ir('write-overwrite').count('store i32') != 1:
+        sys.exit('FAIL write-overwrite: expected one live write')
+    if 'mul i32' not in ir('const-chain') or ', 21' not in ir('const-chain'):
+        sys.exit('FAIL const-chain: expected multiplication by the combined factor')
+    if ir('compare-canonical').count('icmp ') != 2:
+        sys.exit('FAIL compare-canonical: expected two distinct predicates')
+    if 'tail.loop:' not in ir('tail-swap') or ir('tail-swap').count('call i32 @spl.f(') != 1:
+        sys.exit('FAIL tail-swap: expected parameter phis and only the call in main')
+    if ir('tail-frame').count('call i32 @spl.f(') != 2:
+        sys.exit('FAIL tail-frame: an addressable frame must not be reused')
+    if ir('factors').count('mul i32') != 2:
+        sys.exit('FAIL factors: expected one product per expression')
+    if ir('path-repeat').count('br i1') != 1:
+        sys.exit('FAIL path-repeat: expected a single conditional branch')
+    if 'load i32' in ir('sibling'):
+        sys.exit('FAIL sibling: expected reuse across a disjoint field store')
+    if 'load i32' in ir('readonly') or 'br i1' in ir('readonly'):
+        sys.exit('FAIL readonly: expected zero initialization to fold')
+    if 'phi i32' in ir('thread-phi'):
+        sys.exit('FAIL thread-phi: expected the constant edge to skip the comparison')
+    if '.seed:' not in ir('carry-zero') or '.seed:' in ir('carry-barrier'):
+        sys.exit('FAIL carry: expected forwarding only in the single-writer loop')
+    if 'call i32 @spl.pick(' in ir('branch-inline') or 'inline.arm' not in ir('branch-inline'):
+        sys.exit('FAIL branch-inline: expected both return paths in the loop')
+    entry, body = ir('motion-branch').split('  br ', 1)
+    if entry.count('getelementptr') != 2 or body.count('getelementptr') != 1 or 'load i32' not in body:
+        sys.exit('FAIL motion-branch: hoist the variable subscript but keep loads conditional')
+    if ir('gvn-join').count('sdiv i32') != 2:
+        sys.exit('FAIL gvn-join: expected the join to reuse the two incoming divisions')
+    limits = [line.split(', ')[-1] for line in ir('swap-rect').splitlines() if 'icmp slt i32' in line]
+    if limits[-2:] != ['9', '13']:
+        sys.exit('FAIL swap-rect: expected the row index to advance in the inner loop')
+    if '.tile:' not in ir('tile-wide') or any('.tile:' in ir(c) for c in ('tile-129', 'tile-512', 'tile-tail', 'tile-alias')):
+        sys.exit('FAIL tile: expected blocking only for a large independent transpose')
+    if ir('fuse-pair').count('br i1') != 1 or ir('fuse-offset').count('br i1') != 2:
+        sys.exit('FAIL fusion: expected fusion only for matching direct subscripts')
+    if '.part:' not in ir('split-large') or any('.part:' in ir(c) for c in ('split-dep', 'split-shift', 'split-safe')):
+        sys.exit('FAIL split: expected separation only for large independent streams')
+    # Count loop-carried phis separately from the values on the zero-trip edge.
+    def loop_phis(name):
+        return ir(name).split('  br ', 2)[1].count('phi i32')
+
+    if loop_phis('iv-equal') != 2 or loop_phis('iv-same-start') != 2 or loop_phis('iv-different') != 3:
+        sys.exit('FAIL induction: merge only identical recurrences')
+    for case in ('iv-dynamic', 'iv-descending', 'iv-wrap', 'iv-constant'):
+        if 'icmp ne i32' not in ir(case):
+            sys.exit(f'FAIL {case}: expected exit test on the retained counter')
+    if loop_phis('iv-constant') != 1 or ir('iv-constant').count('store i32') != 4:
+        sys.exit('FAIL iv-constant: preserve four-way unrolling and remove the redundant counter')
+    for case in ('iv-period', 'iv-changing', 'iv-uses-next', 'iv-split-step', 'iv-early-use', 'iv-tail'):
+        if 'icmp ne i32' in ir(case):
+            sys.exit(f'FAIL {case}: expected original exit test')
+    print('PASS inlining, LICM, unrolling, stores, local simplification, hotspots, GVN, loop and induction checks', flush=True)
 
 
 def regression(antlr):

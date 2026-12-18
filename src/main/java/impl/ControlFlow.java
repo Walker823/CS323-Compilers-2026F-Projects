@@ -73,6 +73,11 @@ final class ControlFlow {
         }
     }
 
+    boolean dominates(Block a, Block b) {
+        while (index.get(b) > index.get(a)) b = idom.get(b);
+        return a == b;
+    }
+
     private Block intersect(Block a, Block b) {
         while (a != b) {
             if (index.get(a) > index.get(b)) a = idom.get(a);

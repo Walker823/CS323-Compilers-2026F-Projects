@@ -133,9 +133,9 @@ final class Arithmetic {
     private String reduce(Inst i) {
         if (i.op != MUL && i.op != SDIV && i.op != SREM && i.op != POW) return null;
         String x = i.args.get(0), y = i.args.get(1);
-        if (i.op == MUL && literal(x)) {
-            x = y;
-            y = i.args.get(0);
+        if (i.op == MUL) {
+            if (x.equals("-1")) return emit(SUB, "i32", "0", y);
+            return y.equals("-1") ? emit(SUB, "i32", "0", x) : null;
         }
         if (!literal(y)) return null;
         int c = Integer.parseInt(y);
@@ -147,10 +147,6 @@ final class Arithmetic {
                 if (n > 1) x = emit(MUL, "i32", x, x);
             }
             return result;
-        }
-        if (i.op == MUL) {
-            if (c == -1) return emit(SUB, "i32", "0", x);
-            return c > 1 && Integer.bitCount(c) == 1 ? binary(SHL, x, Integer.numberOfTrailingZeros(c)) : null;
         }
         int d = Math.abs(c);
         if (d <= 1) return null; // Also excludes MIN_VALUE and the MIN_VALUE / -1 overflow.

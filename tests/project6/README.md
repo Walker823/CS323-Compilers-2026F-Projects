@@ -17,7 +17,7 @@ python3 tests/project6/run.py
 
 | 命令 | 内容 |
 |---|---|
-| `python3 tests/project6/run.py regression` | 111 组输入，包括 P6 公开样例、35 组 P5 输入和 63 个专项程序的 75 组输入，另检查内联与 LICM 的 IR |
+| `python3 tests/project6/run.py regression` | 273 组输入，包括 P6 公开样例、35 组 P5 输入和 148 个专项程序的 237 组输入，另检查内联、LICM、展开、写入、表达式、热点、GVN、循环变换和归纳变量的 IR |
 | `python3 tests/project6/run.py stress` | 191,486 组除法与余数对照、350 个随机函数各 20 组输入 |
 | `python3 tests/project6/run.py bench` | 35 项性能对照，包含原有 6 项综合测试、18 项内存访问测试和 11 项 P2 测试 |
 
@@ -32,14 +32,15 @@ python3 tests/project6/run.py
 
 ## P2 专项测试
 
-运行 `regression` 时，脚本会执行 [special.json](special.json) 中新增的 8 个程序、13 组输入，再检查其中 6 个程序的 IR。即使程序输出正确，也能发现优化意外停用。可在 `target/team-tests/special-<用例名>.ll` 中查看结果。
+运行 `regression` 时，脚本会执行 [special.json](special.json) 中的 9 个内联和 LICM 专项程序、15 组输入，并检查优化后的 IR。即使程序输出正确，也能发现优化意外停用。可在 `target/team-tests/special-<用例名>.ll` 中查看结果。
 
 | 用例 | 检查重点 |
 |---|---|
 | `inline-order`、`inline-alias` | 参数按顺序求值，写入和数组别名的效果保留 |
-| `inline-nested`、`inline-limit` | 嵌套调用能展开，8 条指令的函数内联，9 条的保留调用 |
+| `inline-nested`、`inline-limit` | 嵌套调用能展开。用变量相加构造 8 条和 9 条指令，避免常量重结合改变内联边界 |
+| `inline-multiply` | `scale(x)` 内联后保留乘以 8 的 `mul`，乘以 `-1` 的两种操作数顺序均改为取负，覆盖最小有符号整数 |
 | `licm-skip-div`、`licm-divrem` | 变量除数的运算留在循环内，零次循环可以安全跳过除零。安全的常数除法和取余在循环前计算 |
-| `licm-memory`、`licm-row` | 地址不变时仍逐轮读取内存，行地址外提后列地址仍在循环内计算 |
+| `licm-memory`、`licm-row`、`licm-row-dynamic` | 地址不变时仍逐轮读取内存。固定三列完全展开，用动态起点检查行地址外提和列地址留在循环内 |
 
 新增性能用例包括 [短函数调用](benchmarks/inline.spl)、[常数除法与取余](benchmarks/licm_divrem.spl)、[单数组行地址](benchmarks/licm_row.spl)，以及 2、4、8、16、32、64、128、256 列的二维数组加法。原有 18 项内存测试覆盖 5 种其他行宽的加法和乘法、4 种重复读取规模、写后读取、数组别名、函数修改全局数组和结构体字段访问。
 
@@ -57,3 +58,44 @@ FIRST_JAR="$first/project.jar" BENCH_ROUNDS=30 python3 tests/project6/run.py ben
 ```
 
 脚本轮换各版本的运行次序，每次输出都必须与 C 参考程序一致。结果写入 `target/team-tests/benchmark.csv`，时间单位为毫秒。`first/current` 是所选基线与当前版本的平均 CPU 时间之比，大于 1 表示当前版本更快。`same_IR` 为 True 时，两版生成的 LLVM IR 完全相同，耗时差异不应归因于本次优化。基线 JAR 和当前 JAR 必须使用不同路径，因为脚本会重新构建 `target/project.jar`。
+
+## 优先试验新增回归
+
+A 组增加 16 个程序、41 组输入，包括上面的动态起点测试。原有固定三列程序仍检查输出，并要求展开后没有分支。
+
+| 用例 | 检查重点 |
+|---|---|
+| `unroll-*` | 变量交换、末轮值、负起点、零次循环、四路分组及尾部、接近 i32 上界、原地递推和变化的上界 |
+| `write-*` | 自写回和覆盖写入、调用与别名、跨函数读取、子数组逃逸、删写入时保留输入副作用 |
+| `const-chain`、`compare-canonical` | i32 回绕、常量合并、布尔往返以及严格和非严格比较 |
+| `logical-value` | 短路右侧的输入次数和求值顺序 |
+
+## 热点试验新增回归
+
+B 组增加 25 个程序、47 组输入。覆盖尾递归的交换参数、多个返回点与局部地址，乘法回绕，路径事实作用域，字段别名，跨函数全局写入和子数组传参，跨迭代读写，分支内联的求值顺序和内存副作用。未保留方案的相关语义用例继续参加回归。
+
+## 循环与 GVN 新增回归
+
+C 组增加 27 个程序、39 组输入。除核对输出外，还检查每种优化是否确实触发，以及典型反例能否保持原有执行顺序。
+
+| 用例 | 核对重点 |
+|---|---|
+| `motion-*`、`gvn-*` | 零次循环、条件除法、变化的下标、不同分支的值号、跨写入读取 |
+| `swap-*`、`tile-*` | 非方阵、累加值与末轮计数、同一数组交叉读写、参数别名、完整分块与非整块宽度 |
+| `fuse-*`、`split-*` | 相同与不同上界、偏移依赖、输入输出顺序、长数组独立写入和共享依赖 |
+
+## 冗余归纳变量新增回归
+
+#49 新增 16 个 `iv-*` 程序、33 组输入。检查同步计数、零次迭代、循环后的计数值、变化的上界、负步长、回绕和副作用。IR 检查要求正确合并同值计数器，保留四路展开，并拒绝可能提前结束或有额外用途的退出条件改写。
+
+## 优化消融实验
+
+[#49 消融报告](ablation/INDUCTION.md)和[逐程序数据](ablation/induction.csv)记录初筛与两轮复测。执行 `python3 tests/project6/ablation/ablation.py --induction --stress --rounds 30` 可关闭整项或分别关闭两种改写。原有 112 项、6 个探针和新增 19 项专项均参加。
+
+[循环与 GVN 报告](ablation/LOOPS.md)及[逐项数据](ablation/loops.csv)记录 #43–48 初筛、收窄条件和两批复测。执行 `python3 tests/project6/ablation/ablation.py --loops --stress --rounds 24` 可逐项关闭这 6 项。原有 68 项、新增 44 项和 6 个探针分别统计。
+
+[热点报告](ablation/HOTSPOT.md)及[逐项数据](ablation/hotspot.csv)包含 11 项初筛、重点复查和 8 项最终复测。执行 `python3 tests/project6/ablation/ablation.py --hotspot --stress` 可逐项关闭保留的 8 项，单列上轮 46 项、热点 22 项与探针 6 项。日常 `bench` 仍沿用原有 35 项。
+
+[优先试验报告](ablation/PRIORITY.md)记录 9 项试验、8 项保留及最终组合复测。[逐用例结果](ablation/priority.csv)包含各批次 CPU 时间和加速比。执行 `python3 tests/project6/ablation/ablation.py --priority --stress` 可在当前源码上逐项关闭这 8 项。
+
+[独立实验目录](ablation/README.md)包含消融报告、逐用例数据、实验脚本和历史版本复现命令。当前 #4 只保留乘以 `-1` 转取负。

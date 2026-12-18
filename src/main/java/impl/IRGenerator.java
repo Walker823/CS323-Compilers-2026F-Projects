@@ -2,6 +2,7 @@ package impl;
 
 import generated.Splc;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,11 +19,13 @@ public class IRGenerator {
 
     public String generate(Splc.ProgramContext program) {
         Map<String, IrType.Struct> structs = new HashMap<>();
+        var readOnly = ReadOnly.find(program);
         Scope globals = new Scope(null);
         Map<Function, IrFunction.Block> smallLeaves = new HashMap<>();
         globals.define("read", READ);
         globals.define("write", WRITE);
 
+        List<FunctionGenerator.Definition> functions = new ArrayList<>();
         StringBuilder module = new StringBuilder();
         for (Function runtime : List.of(READ, WRITE, POW)) {
             String parameters = runtime.parameters().stream()
@@ -50,9 +53,13 @@ public class IRGenerator {
                 Function function = signature(declaration, name, structs);
                 // The function is visible to its own body as well as later definitions.
                 globals.define(name, function);
-                module.append(new FunctionGenerator(function, globals, structs, smallLeaves).generate(declaration.block()))
-                        .append('\n');
+                FunctionGenerator generator = new FunctionGenerator(function, globals, structs, smallLeaves);
+                functions.add(generator.generate(declaration.block(), readOnly));
             }
+        }
+        Stores.removeWriteOnly(functions);
+        for (var definition : functions) {
+            module.append(definition.header()).append(definition.body().render()).append("}\n\n");
         }
         return module.toString();
     }
