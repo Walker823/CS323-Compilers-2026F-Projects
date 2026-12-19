@@ -2,7 +2,6 @@ package impl;
 
 import generated.Splc;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -19,13 +18,11 @@ public class IRGenerator {
 
     public String generate(Splc.ProgramContext program) {
         Map<String, IrType.Struct> structs = new HashMap<>();
-        var readOnly = ReadOnly.find(program);
         Scope globals = new Scope(null);
-        Map<Function, IrFunction.Block> smallLeaves = new HashMap<>();
+        Map<String, Splc.BlockContext> inline = new HashMap<>();
         globals.define("read", READ);
         globals.define("write", WRITE);
 
-        List<FunctionGenerator.Definition> functions = new ArrayList<>();
         StringBuilder module = new StringBuilder();
         for (Function runtime : List.of(READ, WRITE, POW)) {
             String parameters = runtime.parameters().stream()
@@ -45,7 +42,7 @@ public class IRGenerator {
                 IrType type = IrType.declared(declaration, structs);
                 Address address = new Address(type, "@spl." + name);
                 globals.define(name, address);
-                module.append(address.ir()).append(" = internal global ").append(type.llvm())
+                module.append(address.ir()).append(" = dso_local global ").append(type.llvm())
                         .append(" zeroinitializer\n\n");
             } else {
                 Splc.FunctionDefContext declaration = definition.functionDef();
@@ -53,15 +50,73 @@ public class IRGenerator {
                 Function function = signature(declaration, name, structs);
                 // The function is visible to its own body as well as later definitions.
                 globals.define(name, function);
-                FunctionGenerator generator = new FunctionGenerator(function, globals, structs, smallLeaves);
-                functions.add(generator.generate(declaration.block(), readOnly));
+                module.append(new FunctionGenerator(function, globals, structs, inline).generate(declaration.block()))
+                        .append('\n');
+                if (function.returnType() == INT && function.parameters().stream()
+                        .allMatch(p -> p.type() == INT || p.type() instanceof IrType.Array)
+                        && inlineable(declaration.block())
+                        && (!containsLoop(declaration.block()) ||
+                            function.parameters().stream().allMatch(p -> p.type() == INT)))
+                    inline.put(function.ir(), declaration.block());
             }
         }
-        Stores.removeWriteOnly(functions);
-        for (var definition : functions) {
-            module.append(definition.header()).append(definition.body().render()).append("}\n\n");
+        return LiveCode.removeWriteOnlyArrays(module.toString());
+    }
+
+    static boolean containsLoop(Splc.BlockContext block) {
+        return block.statement().stream().anyMatch(s -> s.whileStatement() != null);
+    }
+
+    // Short leaves, with an optional single loop and exactly one return.
+    private static boolean inlineable(Splc.BlockContext block) {
+        var body = block.statement();
+        if (block.getSourceInterval().length() > 52 || body.isEmpty()
+                || body.get(body.size()-1).returnStatement() == null) return false;
+        if (containsLoop(block)) {
+            if (body.size()!=2 || !leaf(block)) return false;
+            var w = body.get(0).whileStatement();
+            for (var stmt : w.block().statement()) {
+                if (stmt.expressionStatement() != null) continue;
+                var d = stmt.localVarDef();
+                if (d == null || d.expression()==null || d.variableDecl().type().INT()==null
+                        || !d.variableDecl().arrayDimension().isEmpty()) return false;
+            }
+            return true;
         }
-        return module.toString();
+        if (body.size() == 2 && body.get(0).ifStatement() != null) {
+            var test = body.get(0).ifStatement();
+            var yes = test.block(0).statement();
+            return test.ELSE() == null && yes.size() == 1 && yes.get(0).returnStatement() != null
+                    && speculative(test.expression()) && speculative(yes.get(0).returnStatement().expression())
+                    && speculative(body.get(1).returnStatement().expression());
+        }
+        for (int i = 0; i < body.size()-1; ++i) {
+            var s = body.get(i);
+            if (s.expressionStatement() != null) continue;
+            if (s.localVarDef() == null) return false;
+            var var = s.localVarDef().variableDecl();
+            if (var.type().INT() == null || !var.arrayDimension().isEmpty()) return false;
+        }
+        return leaf(block);
+    }
+
+    // Both arms of a select run. No calls, loads through subscripts, writes,
+    // short-circuit operators or potentially trapping division are allowed.
+    static boolean speculative(Splc.ExpressionContext e) {
+        if (e instanceof Splc.NameExprContext || e instanceof Splc.IntegerLiteralContext) return true;
+        if (e instanceof Splc.ParenExprContext p) return speculative(p.expression());
+        if (e instanceof Splc.UnaryExprContext u) return speculative(u.expression());
+        if (e instanceof Splc.BinaryExprContext b)
+            return b.op.getType() != Splc.DIV && b.op.getType() != Splc.MOD && b.op.getType() != Splc.POW
+                    && speculative(b.expression(0)) && speculative(b.expression(1));
+        return false;
+    }
+
+    private static boolean leaf(org.antlr.v4.runtime.tree.ParseTree node) {
+        if (node instanceof Splc.CallExprContext || node instanceof Splc.LogicalExprContext) return false;
+        for (int i = 0; i < node.getChildCount(); ++i)
+            if (!leaf(node.getChild(i))) return false;
+        return true;
     }
 
     private static void emitStruct(Splc.StructDefContext declaration, Map<String, IrType.Struct> structs,
@@ -107,9 +162,17 @@ public class IRGenerator {
         IrType type();
     }
 
-    record Address(IrType type, String ir) implements Operand, Symbol {}
+    record Address(IrType type, String ir) implements Operand, Symbol {
+        String typed() {
+            return "ptr " + ir;
+        }
+    }
 
-    record Value(IrType type, String ir) implements Operand {}
+    record Value(IrType type, String ir) implements Operand {
+        String typed() {
+            return type.llvm() + " " + ir;
+        }
+    }
 
     static final class Scope {
         private final Map<String, Symbol> bindings = new HashMap<>();
@@ -117,6 +180,12 @@ public class IRGenerator {
 
         Scope(Scope parent) {
             this.parent = parent;
+        }
+
+        void discardLocals(Map<String, Value> pending) {
+            for (Symbol binding : bindings.values()) {
+                if (binding instanceof Address slot) pending.remove(slot.ir());
+            }
         }
 
         void define(String name, Symbol symbol) {

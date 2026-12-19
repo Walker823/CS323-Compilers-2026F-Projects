@@ -1,178 +1,109 @@
 package impl;
 
-import impl.IrFunction.*;
-import java.util.*;
+import java.util.function.Function;
 
-import static impl.IrFunction.Op.*;
-
-/** Integer rules shared by local simplification and sparse constant propagation. */
+// Emit straight-line arithmetic on already-evaluated operands. Rewrites here
+// never suppress evaluation of a call, an assignment, or either operand.
 final class Arithmetic {
-    static boolean literal(String s) {
-        return s.charAt(0) == '-' || Character.isDigit(s.charAt(0));
+    private final Function<String, String> instruction;
+
+    Arithmetic(Function<String, String> instruction) {
+        this.instruction = instruction;
     }
 
-    private static int pow(int base, int exponent) {
-        if (exponent < 0) return 0;
-        int result = 1;
-        while (exponent != 0) {
-            if ((exponent & 1) != 0) result *= base;
-            base *= base;
-            exponent >>= 1;
+    private String op(String text) { return instruction.apply(text); }
+
+    static Integer literal(String s) {
+        if (s.startsWith("%")) return null;
+        try {
+            return (int) Long.parseLong(s);
+        } catch (NumberFormatException e) {
+            return null;
         }
-        return result;
     }
 
-    // Called before i64 lowering. A null result means no safe replacement.
-    static String fold(Op op, List<String> args) {
-        if (op == ZEXT && literal(args.get(0))) return args.get(0);
-        if (args.size() != 2) return null;
-        String a = args.get(0), b = args.get(1);
-        if (literal(a) && literal(b)) {
-            int x = Integer.parseInt(a), y = Integer.parseInt(b);
-            if ((op == SDIV || op == SREM) && (y == 0 || (x == Integer.MIN_VALUE && y == -1))) {
-                return null;
+    String binary(String code, String a, String b) {
+        Integer x = literal(a), y = literal(b);
+        if (x != null && y != null) {
+            if (y == 0 && (code.equals("sdiv") || code.equals("srem")))
+                return op(code + " i32 " + a + ", " + b);
+            return Integer.toString(switch (code) {
+                case "add" -> x + y;
+                case "sub" -> x - y;
+                case "mul" -> x * y;
+                case "sdiv" -> x / y;
+                case "srem" -> x % y;
+                default -> throw new IllegalArgumentException(code);
+            });
+        }
+        if (code.equals("add") || code.equals("mul")) {
+            if (x != null || (y == null && a.compareTo(b) > 0)) {
+                String tmp = a; a = b; b = tmp;
+                y = x;
             }
-            Integer result = switch (op) {
-                case ADD -> x + y;
-                case SUB -> x - y;
-                case MUL -> x * y;
-                case SDIV -> x / y;
-                case SREM -> x % y;
-                case POW -> pow(x, y);
-                case EQ -> x == y ? 1 : 0;
-                case NE -> x != y ? 1 : 0;
-                case SLT -> x < y ? 1 : 0;
-                case SLE -> x <= y ? 1 : 0;
-                case SGT -> x > y ? 1 : 0;
-                case SGE -> x >= y ? 1 : 0;
-                default -> null;
-            };
-            return result == null ? null : result.toString();
         }
-        if (a.equals(b)) {
-            return switch (op) {
-                case SUB, SLT, SGT, NE -> "0";
-                case EQ, SLE, SGE -> "1";
-                default -> null;
-            };
-        }
-        // Both operands have already been evaluated. Calls and stores survive independently.
-        return switch (op) {
-            case ADD -> a.equals("0") ? b : b.equals("0") ? a : null;
-            case SUB -> b.equals("0") ? a : null;
-            case MUL -> a.equals("0") || b.equals("0") ? "0" :
-                    a.equals("1") ? b : b.equals("1") ? a : null;
-            case SDIV -> b.equals("1") ? a : null;
-            case SREM -> b.equals("1") ? "0" : null;
-            case POW -> b.equals("0") ? "1" : b.equals("1") ? a : b.startsWith("-") ? "0" : null;
-            default -> null;
-        };
-    }
-
-    static boolean simplify(IrFunction ir) {
-        Map<String, String> aliases = new HashMap<>();
-        Map<String, Inst> sums = new HashMap<>();
-        for (Block block : ir.blocks) {
-            for (Inst i : block.body) {
-                if (i.op == CALL || i.op == STORE || i.op == GEP) continue;
-                i.args.replaceAll(v -> IrFunction.resolve(aliases, v));
-                String value = fold(i.op, i.args);
-                if (value == null && (i.op == ADD || i.op == SUB)) {
-                    // Addition and subtraction wrap modulo 2^32, so cancellation is exact.
-                    String a = i.args.get(0), b = i.args.get(1);
-                    Inst left = sums.get(a);
-                    if (i.op == SUB && left != null && left.op == ADD) {
-                        if (left.args.get(0).equals(b)) value = left.args.get(1);
-                        if (left.args.get(1).equals(b)) value = left.args.get(0);
-                    } else if (i.op == ADD) {
-                        Inst right = sums.get(b);
-                        if (left != null && left.op == SUB && left.args.get(1).equals(b)) value = left.args.get(0);
-                        if (right != null && right.op == SUB && right.args.get(1).equals(a)) value = right.args.get(0);
-                    }
-                    if (value == null) sums.put(i.result, i);
+        if (code.equals("sub") && a.equals(b)) return "0";
+        if (y != null) {
+            if ((code.equals("add") || code.equals("sub")) && y == 0) return a;
+            if (code.equals("mul")) {
+                if (y == 0) return "0";
+                if (y == 1) return a;
+                if (Integer.bitCount(y) == 1)
+                    return op("shl i32 " + a + ", " + Integer.numberOfTrailingZeros(y));
+            }
+            if ((code.equals("sdiv") || code.equals("srem")) && y != 0) {
+                long d = Math.abs((long) y);
+                if (d == 1 && code.equals("srem")) return "0";
+                if (code.equals("srem") && Long.bitCount(d) == 1) {
+                    // Truncate toward zero by biasing negatives, then clear
+                    // the low bits to obtain q*d without two opposite shifts.
+                    String sign = op("ashr i32 " + a + ", 31");
+                    String bias = op("and i32 " + sign + ", " + (d - 1));
+                    String adjusted = op("add i32 " + a + ", " + bias);
+                    String multiple = op("and i32 " + adjusted + ", " + (-d));
+                    return binary("sub", a, multiple);
                 }
-                if (value != null) aliases.put(i.result, value);
+                String q = quotient(a, d);
+                if (code.equals("sdiv")) return y > 0 ? q : binary("sub", "0", q);
+                return binary("sub", a, binary("mul", q, Long.toString(d)));
             }
         }
-        return ir.substitute(aliases);
+        return op(code + " i32 " + a + ", " + b);
     }
 
-    private final IrFunction ir;
-    private final List<Inst> output = new ArrayList<>();
-
-    private Arithmetic(IrFunction ir) {
-        this.ir = ir;
-    }
-
-    static void lower(IrFunction ir) {
-        Arithmetic lowering = new Arithmetic(ir);
-        Map<String, String> aliases = new HashMap<>();
-        for (Block block : ir.blocks) {
-            lowering.output.clear();
-            for (Inst i : block.body) {
-                String value = lowering.reduce(i);
-                if (value == null) lowering.output.add(i);
-                else aliases.put(i.result, value);
-            }
-            block.body.clear();
-            block.body.addAll(lowering.output);
+    // SPL signed division truncates toward zero. For d = 2^k, bias
+    // negative dividends by d-1 before the arithmetic shift.
+    private String quotient(String a, long d) {
+        if (d == 1) return a;
+        int k = 63 - Long.numberOfLeadingZeros(d);
+        if (d == (1L << k)) {
+            String sign = op("ashr i32 " + a + ", 31");
+            String bias = op("and i32 " + sign + ", " + (d - 1));
+            String adjusted = op("add i32 " + a + ", " + bias);
+            return op("ashr i32 " + adjusted + ", " + k);
         }
-        ir.substitute(aliases);
+        String floor = positiveQuotient(a,d);
+        String sign = op("lshr i32 " + a + ", 31");
+        return op("add i32 " + floor + ", " + sign);
     }
 
-    private String emit(Op op, String type, String... args) {
-        String result = ir.temp();
-        output.add(new Inst(result, op, type, args));
-        return result;
-    }
-
-    private String binary(Op op, String a, int b) {
-        return emit(op, "i32", a, Integer.toString(b));
-    }
-
-    private String reduce(Inst i) {
-        if (i.op != MUL && i.op != SDIV && i.op != SREM && i.op != POW) return null;
-        String x = i.args.get(0), y = i.args.get(1);
-        if (i.op == MUL) {
-            if (x.equals("-1")) return emit(SUB, "i32", "0", y);
-            return y.equals("-1") ? emit(SUB, "i32", "0", x) : null;
-        }
-        if (!literal(y)) return null;
-        int c = Integer.parseInt(y);
-        if (i.op == POW) {
-            if (c < 2 || c > 8) return null;
-            String result = null;
-            for (int n = c; n > 0; n >>= 1) {
-                if ((n & 1) != 0) result = result == null ? x : emit(MUL, "i32", result, x);
-                if (n > 1) x = emit(MUL, "i32", x, x);
-            }
-            return result;
-        }
-        int d = Math.abs(c);
-        if (d <= 1) return null; // Also excludes MIN_VALUE and the MIN_VALUE / -1 overflow.
-        int log = 31 - Integer.numberOfLeadingZeros(d);
-        String q;
-        if (Integer.bitCount(d) == 1) {
-            // Bias negative dividends before arithmetic shift to round toward zero.
-            String bias = binary(LSHR, binary(ASHR, x, 31), 32 - log);
-            String biased = emit(ADD, "i32", x, bias);
-            if (i.op == SREM) return emit(SUB, "i32", x, binary(AND, biased, -d));
-            q = binary(ASHR, biased, log);
-        } else {
-            // ceil(2^k/d) fits 32 unsigned bits. For |x| <= 2^31 the error
-            // is strictly less than 1/d. Floor the product, then correct negative x
-            // (including exact multiples, since d is not a power of two).
-            // Choose the smallest k such that 2^31 * (d - 2^k % d) < 2^k.
-            // k <= 32 + log. Small multipliers can be encoded as signed immediates.
-            int k = 32;
-            while (d - (1L << k) % d >= (1L << (k - 31))) k++;
-            long multiplier = ((1L << k) + d - 1) / d;
-            String wide = emit(SEXT, "i32", x);
-            String product = emit(MUL, "i64", wide, Long.toString(multiplier));
-            String high = emit(ASHR, "i64", product, Integer.toString(k));
-            q = emit(ADD, "i32", emit(TRUNC, "i64", high), binary(LSHR, x, 31));
-            if (i.op == SREM) return emit(SUB, "i32", x, binary(MUL, q, d));
-        }
-        return c < 0 ? emit(SUB, "i32", "0", q) : q;
+    // Floor for non-powers of two. The signed caller corrects negatives.
+    String positiveQuotient(String a, long d) {
+        int k = 63 - Long.numberOfLeadingZeros(d);
+        // M = ceil(2^(32+k)/d). For |a| <= 2^31, the excess is
+        // strictly below 1/d, so no positive quotient crosses an integer.
+        // Negative products round down one too far (even exact multiples).
+        // M < 2^32 so the signed product fits in 64 bits.
+        int shift = 32 + k;
+        long multiplier = ((1L << shift) + d - 1) / d;
+        // Cancel common powers of two without changing the rounded quotient.
+        // Smaller multipliers can be encoded as signed immediate operands.
+        int common = Long.numberOfTrailingZeros(multiplier);
+        multiplier >>= common;
+        shift -= common;
+        String wide = op("sext i32 " + a + " to i64");
+        String product = op("mul i64 " + wide + ", " + multiplier);
+        String high = op("ashr i64 " + product + ", " + shift);
+        return op("trunc i64 " + high + " to i32");
     }
 }
